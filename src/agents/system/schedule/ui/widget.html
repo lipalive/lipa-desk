@@ -1,19 +1,30 @@
 <!doctype html>
 <!-- The schedule's card. On lipa desk's main screen: the next one, and "3 more", which opens its Preview. In its Preview
-     (Settings › Agents): everything scheduled. Each with ✕ to cancel it (a repeating one: all of it) and, when it
-     repeats, ⏭ to skip its next time; blank when nothing is scheduled. -->
+     (Settings › Agents): everything scheduled, "+ Add" to add one by hand, and a tap on one to change it (its words,
+     reminder or task, its time, its repeat: once, every day, every weekday or every week). Each with ✕ to cancel it (a repeating one: all of it) and, when it repeats,
+     ⏭ to skip its next time; blank on the main screen when nothing is scheduled. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="/lipa-speech/kit/lipa.css">
 <style>
   .task { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
-  .task + .task { border-top: 1px solid var(--line); }
+  .task + .task, .task + form, form + .task { border-top: 1px solid var(--line); }
   .task div { flex: 1; min-width: 0; }
   .task b { display: block; font-size: 14px; }
   .task button { padding: 6px 10px; font-size: 13px; }
   .task .skip { background: none; color: var(--muted); }
-  .more { display: block; margin-top: 4px; padding: 0; background: none; font-size: 13px; font-weight: 600; }
+  .editable { cursor: pointer; }
+  .editable:hover b { text-decoration: underline; }
+  .more, .add { display: block; margin-top: 4px; padding: 0; background: none; font-size: 13px; font-weight: 600; }
+  .add { margin: 0 0 6px; }
+  form { padding: 10px 0; }
+  form .row { display: flex; gap: 8px; }
+  form .row > * { flex: 1; }
+  form .actions { display: flex; gap: 8px; margin-top: 12px; }
+  form .actions button { padding: 8px 14px; font-size: 13px; }
+  form .actions .quiet { background: none; color: var(--muted); }
+  .error { color: #c0392b; font-size: 12.5px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -21,33 +32,98 @@
 <script src="/lipa-speech/kit/lipa.js"></script>
 <script>
   const box = document.getElementById('tasks');
-  lipa.status((s) => {
-    const tasks = s.tasks || [];
-    box.hidden = !tasks.length;  // Nothing scheduled: blank
-    const shown = lipa.place === 'preview' ? tasks : tasks.slice(0, 1);  // The main screen: only the next one
-    box.replaceChildren(...shown.map((t) => {
-      const row = document.createElement('div'), text = document.createElement('div'), b = document.createElement('b'),
-            small = document.createElement('small'), x = document.createElement('button'), skip = document.createElement('button');
-      row.className = 'task';
-      b.textContent = t.what === "it's time" ? 'A reminder' : t.kind === 'remind' ? `Reminder: ${t.what}` : `T: ${t.what}`;  // T: a task, done then
-      const when = t.when[0].toUpperCase() + t.when.slice(1);
-      small.className = 'muted'; small.textContent = t.every ? `↻ ${t.every[0].toUpperCase()}${t.every.slice(1)} · next ${t.when}` : when;
-      x.textContent = '✕'; x.title = t.every ? 'Cancel all of it' : 'Cancel'; x.setAttribute('aria-label', x.title);
-      x.onclick = () => lipa.do('cancel', `#${t.id}`);
-      text.append(b, small); row.append(text);
-      if (t.every) {  // Repeats: skip only its next time
-        skip.className = 'skip'; skip.textContent = '⏭'; skip.title = 'Skip the next time'; skip.setAttribute('aria-label', skip.title);
-        skip.onclick = () => lipa.do('skip', `#${t.id}`);
-        row.append(skip);
-      }
-      row.append(x);
-      return row;
-    }));
-    if (tasks.length > shown.length) {
-      const more = document.createElement('button');
-      more.className = 'more'; more.textContent = `${tasks.length - shown.length} more`; more.onclick = () => lipa.open('preview');
-      box.append(more);
+  let tasks = [], editing = null;  // editing: a task's id, 'new', or null
+
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const local = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const soon = () => { const d = new Date(Date.now() + 60 * 60 * 1000); d.setMinutes(0, 0, 0); return local(d); };  // The next whole hour
+
+  function row(t) {
+    const r = el('div', { className: 'task' }), text = el('div'), x = el('button'), skip = el('button');
+    const what = t.what === "it's time" ? 'A reminder' : t.kind === 'remind' ? `Reminder: ${t.what}` : `T: ${t.what}`;  // T: a task, done then
+    const when = t.when[0].toUpperCase() + t.when.slice(1);
+    text.append(el('b', { textContent: what }),
+                el('small', { className: 'muted', textContent: t.every ? `↻ ${t.every[0].toUpperCase()}${t.every.slice(1)} · next ${t.when}` : when }));
+    if (lipa.place === 'preview') {  // Tap it to change it
+      text.className = 'editable'; text.title = 'Change it';
+      text.onclick = () => { editing = t.id; draw(); };
     }
+    r.append(text);
+    if (t.every) {  // Repeats: skip only its next time
+      Object.assign(skip, { className: 'skip', textContent: '⏭', title: 'Skip the next time', onclick: () => lipa.do('skip', `#${t.id}`) });
+      skip.setAttribute('aria-label', skip.title);
+      r.append(skip);
+    }
+    Object.assign(x, { textContent: '✕', title: t.every ? 'Cancel all of it' : 'Cancel', onclick: () => lipa.do('cancel', `#${t.id}`) });
+    x.setAttribute('aria-label', x.title);
+    r.append(x);
+    return r;
+  }
+
+  function form(t) {  // Add one (t: null) or change one
+    const what = el('input', { maxLength: 120, placeholder: 'Call mom', value: t && t.what !== "it's time" ? t.what : '', required: true });
+    const kind = el('select', {}, el('option', { value: 'remind', textContent: 'Remind me' }), el('option', { value: 'later', textContent: 'Do it (a task)' }));
+    kind.value = t ? t.kind : 'remind';
+    const at = el('input', { type: 'datetime-local', value: t ? t.at.slice(0, 16) : soon(), required: true });
+    const every = el('select', {},
+      el('option', { value: '', textContent: 'Once' }), el('option', { value: 'day', textContent: 'Every day' }),
+      el('option', { value: 'weekday', textContent: 'Every weekday' }), el('option', { value: 'week', textContent: 'Every week, that day' }));
+    if (t && t.repeat === 'keep') every.append(el('option', { value: 'keep', textContent: `As now: ${t.every}` }));
+    every.value = t ? t.repeat : '';
+    const error = el('div', { className: 'error', hidden: true });
+    const whenLabel = el('label');
+    const name = () => { whenLabel.textContent = every.value ? 'First time (and its time of day)' : 'When'; };
+    every.onchange = name; name();
+    const save = el('button', { type: 'button', textContent: t ? 'Save' : 'Add' });
+    const f = el('form', {},
+      el('label', { textContent: 'What' }), what,
+      el('div', { className: 'row' },
+        el('div', {}, el('label', { textContent: 'Reminder or task' }), kind),
+        el('div', {}, el('label', { textContent: 'Repeat' }), every)),
+      whenLabel, at,
+      error,
+      el('div', { className: 'actions' },
+        save,
+        el('button', { type: 'button', className: 'quiet', textContent: 'Cancel', onclick: () => { editing = null; draw(); } })));
+    // A plain click, not the form's submit: its sandboxed frame (scripts only) doesn't send forms
+    what.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } };
+    save.onclick = () => {
+      const fail = (words) => { error.textContent = words; error.hidden = false; };
+      if (!what.value.trim()) return fail('Write what to remind you of, or what to do.');  // Checked here: the frame shows no form hints
+      if (!at.value) return fail('Choose a time.');
+      if (!every.value && new Date(at.value) <= new Date()) return fail('That time has passed. Choose a time to come.');
+      if (!every.value && new Date(at.value) - new Date() > 7 * 24 * 60 * 60 * 1000) return fail('Once: up to a week ahead. Or choose a repeat.');
+      const entry = { what: what.value.trim(), kind: kind.value, at: at.value, every: every.value };
+      if (t) entry.id = t.id;
+      lipa.do('save', JSON.stringify(entry));
+      editing = null; draw();
+    };
+    setTimeout(() => what.focus(), 0);
+    return f;
+  }
+
+  function draw() {
+    const preview = lipa.place === 'preview';
+    box.hidden = !tasks.length && !preview;  // The main screen, nothing scheduled: blank
+    const shown = preview ? tasks : tasks.slice(0, 1);  // The main screen: only the next one
+    const kids = [];
+    if (preview) {
+      kids.push(editing === 'new' ? form(null) : el('button', { className: 'add', textContent: '+ Add a reminder or task', onclick: () => { editing = 'new'; draw(); } }));
+      if (!tasks.length && editing !== 'new') kids.push(el('small', { className: 'muted', textContent: 'Nothing scheduled.' }));
+    }
+    for (const t of shown) kids.push(editing === t.id ? form(t) : row(t));
+    if (tasks.length > shown.length) {
+      kids.push(el('button', { className: 'more', textContent: `${tasks.length - shown.length} more`, onclick: () => lipa.open('preview') }));
+    }
+    box.replaceChildren(...kids);
+  }
+
+  lipa.status((s) => {
+    tasks = s.tasks || [];
+    const gone = editing !== null && editing !== 'new' && !tasks.some((t) => t.id === editing);  // Cancelled meanwhile
+    if (gone) editing = null;
+    if (editing === null) draw();  // Not while the form is open: what is typed in it stays
   });
 </script>
 </body>

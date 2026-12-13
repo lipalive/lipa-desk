@@ -1,6 +1,6 @@
 ---
 name: schedule
-version: 2.0.0
+version: 2.1.0
 title: Schedule Reminders or Tasks
 icon: ⏰
 kind: system
@@ -29,6 +29,7 @@ in the morning, 12 to 6 in the afternoon. After each time it moves to its next; 
 - `upcoming()`: say what is scheduled
 - `cancel(target)`: cancel all, the next, or the one about target (a repeating one: all of it)
 - `skip(target)`: skip the next time of the next one, or of the one about target
+- `save(target: text)`: add or change one by hand, from its Preview (target: the form, as JSON)
 
 ## Examples
 

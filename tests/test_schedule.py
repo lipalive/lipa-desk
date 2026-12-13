@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from agents.system.schedule import SKILLS, Schedule
 from agents.system.schedule.rules import due, following, repeat_of
-from lipa_core import Memory
+from lipa_core import Action, Memory
 
 NOW = datetime(2026, 12, 12, 15, 5)  # A Saturday
 
@@ -124,6 +124,54 @@ class RepeatTests(unittest.TestCase):
                     {"id": 2, "at": "2026-12-13T09:00:00", "kind": "remind", "what": "y", "every": {"days": [9], "time": "09:00"}},
                     {"id": 3, "at": "2026-12-13T09:00:00", "kind": "remind", "what": "z", "every": {"days": [0], "time": "09:00"}}])
         self.assertEqual([t["id"] for t in agent.tasks()], [3])
+
+
+class ByHandTests(unittest.TestCase):  # Its Preview's form: + Add, and a tap on one to change it. NOW is Saturday 3:05 PM
+    def save(self, agent, **entry):
+        return asyncio.run(agent.do(Action("save", json.dumps(entry))))
+
+    def test_add_one_by_hand(self):
+        agent, _, _ = schedule()
+        self.assertEqual(self.save(agent, what="Call mom", kind="remind", at="2026-12-12T18:00", every=""),
+                         "Saved. At 6 PM: Call mom.")
+        self.assertEqual(agent.status()["tasks"][0] | {}, {"id": 1, "when": "at 6 PM", "what": "Call mom", "kind": "remind",
+                                                           "every": "", "at": "2026-12-12T18:00:00", "repeat": ""})
+
+    def test_add_a_repeat_by_hand(self):
+        agent, _, _ = schedule()
+        self.assertEqual(self.save(agent, what="Gym", kind="remind", at="2026-12-14T18:30", every="week"),
+                         "Saved. Every Monday at 6:30 PM: Gym.")
+        self.assertEqual(agent.tasks()[0]["every"], {"days": [0], "time": "18:30"})
+        self.save(agent, what="Rent", kind="remind", at="2026-12-01T09:00", every="month")  # Its first time passed: the next
+        self.assertEqual(agent.tasks()[1]["at"], "2027-01-01T09:00:00")
+
+    def test_fix_the_words_of_one_said_by_voice(self):
+        agent, _, _ = schedule()
+        asyncio.run(agent.handle("Remind me on Mondays and Thursdays at 6 pm to go to the jim"))
+        t = agent.status()["tasks"][0]
+        self.assertEqual(t["repeat"], "keep")  # Only voice can say it: the form keeps it
+        self.assertEqual(self.save(agent, id=t["id"], what="go to the gym", kind="remind", at=t["at"][:16], every="keep"),
+                         "Saved. Every Monday and Thursday at 6 PM: go to the gym.")
+        self.assertEqual([x["what"] for x in agent.tasks()], ["go to the gym"])
+
+    def test_change_its_time_and_kind(self):
+        agent, _, _ = schedule()
+        asyncio.run(agent.handle("Remind me to call mom at 6 pm"))
+        self.save(agent, id=1, what="call mom", kind="later", at="2026-12-12T19:15", every="")
+        self.assertEqual([(t["id"], t["at"], t["kind"]) for t in agent.tasks()], [(1, "2026-12-12T19:15:00", "later")])
+
+    def test_what_it_refuses(self):
+        agent, _, _ = schedule()
+        self.assertEqual(self.save(agent, what="x", kind="remind", at="2026-12-12T09:00", every=""),
+                         "That time has passed. Choose a time to come.")
+        self.assertEqual(self.save(agent, what="x", kind="remind", at="2027-02-01T09:00", every=""),
+                         "I can only schedule up to a week ahead.")
+        self.assertEqual(self.save(agent, what=" ", kind="remind", at="2026-12-12T18:00", every=""), "That entry isn't complete.")
+        self.assertEqual(self.save(agent, what="x", kind="shout", at="2026-12-12T18:00", every=""), "That entry isn't complete.")
+        self.assertEqual(self.save(agent, id=9, what="x", kind="remind", at="2026-12-12T18:00", every=""),
+                         "That one isn't scheduled any more.")
+        self.assertEqual(asyncio.run(agent.do(Action("save", "not json"))), "That entry isn't complete.")
+        self.assertEqual(agent.tasks(), [])
 
 
 class ScheduleTests(unittest.TestCase):

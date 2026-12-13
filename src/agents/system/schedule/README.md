@@ -22,4 +22,8 @@ It repeats when you say "every": every day, every weekday or weekend, every Mond
 2 hours (at least 15 minutes apart), on the 1st of every month. A repeating one shows ↻ and its next time, with ⏭ to skip
 that time; "cancel" or "stop" ends it.
 
+By hand, in Settings › Agents › Schedule Reminders or Tasks › Preview: **+ Add a reminder or task** (what, reminder or
+task, when, and once, every day, every weekday or every week), or tap one to change it: fix its words, its time, its kind
+or its repeat.
+
 Files: `SKILL.md` (its tools and examples), `rules.py`, `tools.py`, `ui/` (its card, settings page and icon).

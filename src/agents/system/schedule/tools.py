@@ -68,6 +68,47 @@ class Schedule(Agent):
             self.keep([t for t in tasks if t not in gone])
         return f"Cancelled all {len(gone)}." if len(gone) > 1 else f"Cancelled: {self.what(gone[0])}, {self.when(gone[0])}."
 
+    async def save(self, target: str) -> str:
+        """From its Preview's form, by hand: target is JSON {"id"? (to change one), "what", "kind": remind|later,
+        "at": "2026-12-13T09:00", "every": ""|day|weekday|week|month|keep}. "week" repeats on at's weekday, "month" on its
+        date; "keep" keeps the repeat it has (one said by voice, "every Monday and Thursday")."""
+        try:
+            form = json.loads(target)
+            what, kind, every = str(form["what"]).strip()[:LONGEST], form["kind"], form.get("every", "")
+            at = datetime.fromisoformat(str(form["at"])).replace(second=0, microsecond=0)
+        except (ValueError, KeyError, TypeError):
+            return "That entry isn't complete."
+        if not what or kind not in ("remind", "later") or every not in ("", "day", "weekday", "week", "month", "keep"):
+            return "That entry isn't complete."
+        now = self.now()
+        with self.lock:
+            tasks = self.tasks()
+            old = next((t for t in tasks if t["id"] == form.get("id")), None)
+            if form.get("id") is not None and old is None:
+                return "That one isn't scheduled any more."
+            clock = f"{at:%H:%M}"
+            rule = {"": None, "day": {"days": list(range(7)), "time": clock}, "weekday": {"days": [0, 1, 2, 3, 4], "time": clock},
+                    "week": {"days": [at.weekday()], "time": clock}, "month": {"month_day": at.day, "time": clock},
+                    "keep": old.get("every") if old else None}[every]
+            if every == "keep" and rule and "time" in rule:
+                rule = {**rule, "time": clock}  # Its repeat, at the time now chosen
+            if rule is None and every:
+                return "That entry isn't complete."
+            if not rule and at <= now:
+                return "That time has passed. Choose a time to come."
+            if not rule and at - now > AHEAD:
+                return "I can only schedule up to a week ahead."
+            if rule and at <= now:
+                at = following(rule, now)
+            if old is None and len(tasks) >= MOST:
+                return f"You already have {MOST} scheduled. Cancel one first."
+            task = {"id": old["id"] if old else max([t["id"] for t in tasks] + [0]) + 1, "at": at.isoformat(timespec="seconds"),
+                    "kind": kind, "what": what}
+            if rule:
+                task["every"] = rule
+            self.keep([t for t in tasks if t is not old] + [task])
+        return f"Saved. {self.when(task)[:1].upper()}{self.when(task)[1:]}: {self.what(task)}."
+
     async def skip(self, target: str) -> str:
         """The next time of a repeating one is skipped; it goes on after. One that doesn't repeat is cancelled."""
         with self.lock:
@@ -123,7 +164,8 @@ class Schedule(Agent):
         """For its widget and settings page: what is scheduled, the next first."""
         tasks = self.tasks()
         return {"visible": bool(tasks), "tasks": [{"id": t["id"], "when": self.spoken(t["at"]), "what": t["what"], "kind": t["kind"],
-                                                   "every": every_words(t["every"]) if t.get("every") else ""} for t in tasks]}
+                                                   "every": every_words(t["every"]) if t.get("every") else "",
+                                                   "at": t["at"], "repeat": self.repeat_name(t)} for t in tasks]}
 
     # Its own
 
@@ -179,6 +221,20 @@ class Schedule(Agent):
     def about(tasks: list, words: str) -> list:
         """The ones about words: "call mom", or "water" for "drink water"."""
         return [t for t in tasks if words.lower() in t["what"].lower()]
+
+    @staticmethod
+    def repeat_name(t: dict) -> str:
+        """Its repeat as Preview's form names it: "", day, weekday, week, or keep (one only voice can say)."""
+        r = t.get("every")
+        if not r:
+            return ""
+        if r.get("days") == list(range(7)):
+            return "day"
+        if r.get("days") == [0, 1, 2, 3, 4]:
+            return "weekday"
+        if r.get("days") == [datetime.fromisoformat(t["at"]).weekday()]:
+            return "week"
+        return "keep"  # Every month, every 2 hours, Monday and Thursday: as said
 
     def when(self, t: dict) -> str:
         """ "at 6 PM", or for a repeating one "every day at 9 AM"."""

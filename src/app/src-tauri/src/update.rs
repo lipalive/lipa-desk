@@ -50,11 +50,13 @@ fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
     if out.status.success() { Ok(()) } else { Err(format!("{program}: {}", String::from_utf8_lossy(&out.stderr).trim())) }
 }
 
-// After 2 seconds, so this app and its engine are gone
+// After 2 seconds, so this app and its engine are gone. In a process group of its own: when this app quits, the system
+// ends what is left in the app's group (macOS's launchd does), and this one must live on to start the new version
 #[cfg(unix)]
 fn later(open: &str, path: &Path) -> Command {
+    use std::os::unix::process::CommandExt;
     let mut c = Command::new("/bin/sh");
-    c.args(["-c", &format!("sleep 2; {open} \"$0\"")]).arg(path);
+    c.args(["-c", &format!("sleep 2; {open} \"$0\"")]).arg(path).process_group(0);
     c
 }
 

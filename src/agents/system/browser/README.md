@@ -1,6 +1,6 @@
 # Open websites
 
-Opens a website, or its search, in a new tab of your browser. A user agent.
+Opens a website, or its search, in a new tab of your browser. A system agent: part of lipa desk and always on.
 
 | Say | It opens |
 |---|---|

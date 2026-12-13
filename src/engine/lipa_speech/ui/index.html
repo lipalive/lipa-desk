@@ -23,6 +23,10 @@
   .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
   .status small { font-weight: 400; color: var(--muted); }
   label { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 13.5px; }
+  .labelRow { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 14px 0 6px; }
+  .labelRow label { margin: 0; }
+  .labelRow a { color: var(--brand); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; }
+  #checked { color: var(--muted); font-size: 12.5px; font-weight: 400; }
   label:first-of-type { margin-top: 0; }
   input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; }
   input:focus, select:focus { outline: 2px solid var(--soft); border-color: var(--brand); }
@@ -183,7 +187,8 @@
           <option value="tray">On system start</option>
           <option value="manual">Manually</option>
         </select>
-        <label for="updates">Updates</label>
+        <div class="labelRow"><label for="updates">Updates</label>
+          <span><span id="checked" class="muted"></span> <a id="checkNow" href="#" role="button">Check now</a></span></div>
         <select id="updates" data-save="updates">
           <option value="tell">Tell me when one is out</option>
           <option value="never">Never look</option>
@@ -264,7 +269,10 @@
   </section>
 
   <footer><a class="lipa-link" data-page="source" title="lipa desk on GitHub">lipa desk</a> <span id="version"></span>
-    <span id="newer" hidden>· <a class="lipa-link" data-page="update" title="Download it from GitHub">Version <span id="newerVersion"></span> is out: download it</a></span></footer>
+    <span id="newer" hidden>· Version <span id="newerVersion"></span> is out:
+      <a id="updateNow" hidden title="Download it, install it and restart lipa desk">Update now</a><span id="orDownload" hidden> or</span>
+      <a class="lipa-link" data-page="update" title="Download it from GitHub">download it</a></span>
+    <span id="updating" hidden>· <span id="updatingText"></span></span></footer>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -365,8 +373,7 @@ async function look() {
     $('listen').value = s.listen || 'tap'; $('wakeWord').value = s.wake_word || 'Lipa';
   }
   $('version').textContent = s.version;
-  $('newer').hidden = !s.newer;  // A newer lipa desk on GitHub (Settings › Updates)
-  $('newerVersion').textContent = s.newer || '';
+  showUpdate(s);
   const failed = s.step.startsWith("Couldn't");
   $('dot').className = 'dot' + (s.ready ? ' ok' : failed ? ' bad' : '');
   showState();
@@ -736,6 +743,38 @@ $('useOwn').onclick = async () => {
 const promo = (open) => { $('promo').hidden = !open; $('promoOpen').hidden = open; };
 $('promoOpen').onclick = () => promo(true);
 $('promoClose').onclick = () => promo(false);
+// The footer: a newer lipa desk on GitHub (Settings › Updates), and in the desktop app "Update now": downloading, then
+// installing (lipa desk restarts by itself); a failure says so and leaves the download link
+function showUpdate(s) {
+  const u = s.updating || {}, busy = !!u.step;
+  $('newer').hidden = !s.newer || busy;
+  $('newerVersion').textContent = s.newer || '';
+  $('updateNow').hidden = $('orDownload').hidden = !s.can_update;
+  $('updating').hidden = !busy && !u.error;
+  $('updatingText').textContent = u.step === 'downloading'
+    ? `Downloading ${u.version}… ${u.total ? Math.floor(100 * u.done / u.total) : 0}%`
+    : u.step === 'installing' ? `Installing ${u.version}… lipa desk will restart` : (u.error || '');
+}
+$('updateNow').onclick = async () => {
+  $('updateNow').hidden = true;
+  const r = await fetch('/lipa-speech/update', { method: 'POST' });
+  if (r.ok) showUpdate({ ...current, updating: await r.json() });
+};
+$('checkNow').onclick = async (e) => {  // Settings › Updates › Check now: asks GitHub at once
+  e.preventDefault();
+  $('checked').textContent = 'Checking…';
+  try {
+    const r = await (await fetch('/lipa-speech/check-update', { method: 'POST' })).json();
+    if (r.newer) {
+      $('checked').textContent = `Version ${r.newer} is out`;
+      $('newer').hidden = false; $('newerVersion').textContent = r.newer;  // And the download link at the bottom
+    } else {
+      $('checked').textContent = r.latest ? `You have the latest (${r.version})` : "Couldn't reach GitHub";
+    }
+  } catch {
+    $('checked').textContent = "Couldn't reach GitHub";
+  }
+};
 document.querySelectorAll('.lipa-link').forEach(el => { el.onclick = () => fetch('/lipa-speech/open-lipa', { method: 'POST', body: JSON.stringify({ page: el.dataset.page || 'lipa' }) }); });
 
 look();

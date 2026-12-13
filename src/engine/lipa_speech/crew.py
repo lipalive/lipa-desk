@@ -28,7 +28,7 @@ RESTARTS = (1, 2, 5, 10, 30, 60)  # Seconds before starting a crashed agent agai
 APP_LINES = ("LIPA_PLAYER ",)  # What an agent may tell the desktop app
 ANSWER_WAIT = 30  # Seconds to answer "which one?" before the question is dropped
 ORDINALS = {"first": 0, "one": 0, "1": 0, "second": 1, "two": 1, "2": 1, "third": 2, "three": 2, "3": 2}
-SYSTEM = ("clock", "schedule")  # The system agents lipa desk ships: always on, first in a tie. No other agent can be one
+SYSTEM = ("browser", "clock", "schedule")  # The system agents lipa desk ships: always on, first in a tie. No other agent can be one
 
 
 class Local:

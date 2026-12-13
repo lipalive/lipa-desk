@@ -54,13 +54,12 @@ you speak -> speech to text (here) -> an agent here does it (YouTube, Clock, you
 
 ## Agents
 
-- **System agents** come with lipa desk and are always on: [Clock](src/agents/system/clock/README.md) ("What time is it?") and
+- **System agents** come with lipa desk and are always on: [Clock](src/agents/system/clock/README.md) ("What time is it?"),
   [Schedule](src/agents/system/schedule/README.md) ("Remind me to call mom at 6 pm", "In 20 minutes, play Payal", "Remind
-  me every day at 9 to drink water").
+  me every day at 9 to drink water") and [Open websites](src/agents/system/browser/README.md) ("Open Gmail", "Search Amazon
+  for running shoes", and sites you add, in a new tab of your browser).
 - **User agents** add the skills you choose:
   - [YouTube](src/agents/user/youtube/README.md): "Play lo-fi jazz", "Pause"
-  - [Open websites](src/agents/user/browser/README.md): "Open Gmail", "Search Amazon for running shoes", and sites you add,
-    in a new tab of your browser
   - [Focused](src/agents/user/focused/README.md): stops reels after ten, and long stays on addictive sites (Mac first)
   - [Weather](src/agents/user/weather/README.md): "Will it rain tomorrow?", "Weather in London" (off until you switch it on)
   - [Find jobs on LinkedIn](src/agents/user/linkedin_jobs/README.md): "Apply for a job" opens LinkedIn Jobs, searched and
@@ -123,10 +122,11 @@ The warnings come only the first time: after that it opens like any other app.
 
 ### Update or remove
 
-When a new version is out, lipa desk says so at the bottom of its window, with a link to download it. To know, it asks
-this repository's releases page for the latest version number every few hours (nothing about you is sent); Settings ›
-Updates › Never look stops that. To update, install the new version over the old one (on a Mac, run the Terminal line
-again): your settings and speech models stay.
+When a new version is out, lipa desk says so at the bottom of its window: **Update now** downloads it from this
+repository's release, checks it against the SHA-256 fingerprint GitHub lists for it, installs it and restarts (the Linux
+`.deb` is updated by hand: download it). To know, it asks the releases page for the latest version number every few hours,
+or when you press Settings › Updates › Check now (nothing about you is sent); Updates › Never look stops the asking. Your
+settings, reminders and speech models stay.
 
 To remove it, quit it from the menu bar (tray) and delete the app; its speech models and settings are in `~/.lipa-speech`
 (delete that folder too).
@@ -150,7 +150,7 @@ back to waiting. The menu bar shows a dot while it listens, and Stop listening t
 src/
   engine/lipa_speech/   the voice engine (Python): ears (speech to text), mouth (text to speech), brain, the app's screen
   engine/lipa_core/     the agent contract every agent builds on
-  agents/system/        system agents, always on (clock, schedule)
+  agents/system/        system agents, always on (browser, clock, schedule)
   agents/user/          user agents, the skills you choose (focused, linkedin_jobs, weather, x_post, youtube): add yours here
   app/                  the desktop shell (Tauri): window, tray, player window; starts the engine
 models/                 where each model comes from (models.json); no model files are kept here

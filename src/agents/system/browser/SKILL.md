@@ -3,14 +3,14 @@ name: browser
 version: 1.0.0
 title: Open websites
 icon: 🌐
-kind: user
+kind: system
 description: Opens websites, or searches them, in a new tab of your browser: Gmail, GitHub, Google, Amazon and the ones you add.
 network: www.google.com, mail.google.com, calendar.google.com, drive.google.com, docs.google.com, github.com, en.wikipedia.org, www.amazon.com, www.reddit.com, stackoverflow.com, www.netflix.com, www.facebook.com, www.instagram.com, web.whatsapp.com, www.linkedin.com, x.com, chatgpt.com, claude.ai, outlook.live.com
 ---
 
 # Open websites
 
-A user agent. Say "open Gmail" or "go to GitHub", and the site opens in a new tab of your browser (the one your computer
+A system agent: part of lipa desk, always on. Say "open Gmail" or "go to GitHub", and the site opens in a new tab of your browser (the one your computer
 opens links in: Chrome, if that's yours). "Search Amazon for running shoes", "Google the weather in Pune" or "Look up Pune
 on Wikipedia" opens that site's search. Only its sites (`network`) and the ones you add in its settings ("school =
 myschool.edu", known also as speech hears it: "trading queues" for "tradingcues"); it opens them and nothing more: it doesn't read, click or type anything there. No model: its Simple rules

@@ -537,6 +537,22 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         await call.answering
         self.assertEqual(said, [["The answer."], ["Reminder: call mom."]])
 
+    async def test_check_now_asks_github_at_once(self):
+        from unittest import mock
+        with mock.patch("lipa_speech.server.latest", mock.AsyncMock(return_value="99.0.0")):
+            r = await self.client.post("/lipa-speech/check-update", headers={"Origin": f"http://{self.client.host}:{self.client.port}"})
+            self.assertEqual((await r.json())["newer"], "99.0.0")
+            self.assertEqual((await (await self.client.get("/lipa-speech/settings")).json())["newer"], "99.0.0")  # The footer's link
+        r = await self.client.post("/lipa-speech/check-update", headers={"Origin": "https://evil.example"})
+        self.assertEqual(r.status, 403)  # Another website can't make it ask
+
+    async def test_update_now_only_in_the_desktop_app(self):
+        origin = {"Origin": f"http://{self.client.host}:{self.client.port}"}
+        s = await (await self.client.get("/lipa-speech/settings")).json()
+        self.assertEqual((s["can_update"], s["updating"]["step"]), (False, ""))
+        self.assertEqual((await self.client.post("/lipa-speech/update", headers=origin)).status, 400)  # Not packaged in the app here
+        self.assertEqual((await self.client.post("/lipa-speech/update", headers={"Origin": "https://evil.example"})).status, 403)
+
     def test_tells_of_a_newer_version_or_never_looks(self):
         s = Settings()
         self.assertEqual(s.updates, "tell")

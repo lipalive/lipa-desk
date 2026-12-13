@@ -8,8 +8,9 @@ body { font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, syst
 .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 label { display: block; margin: 14px 0 6px; font-weight: 600; font-size: 13.5px; }
 label:first-child { margin-top: 0; }
-input, select { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: inherit; }
-input:focus, select:focus { outline: 2px solid var(--soft); border-color: var(--brand); }
+textarea { resize: vertical; min-height: 96px; }
+input, select, textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: #fff; color: inherit; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--soft); border-color: var(--brand); }
 button { border: 0; border-radius: 10px; padding: 11px 18px; font: 600 15px/1 inherit; cursor: pointer; background: var(--soft); color: var(--brand); }
 button.main { background: var(--brand); color: #fff; }
 button.on { background: var(--brand); color: #fff; }

@@ -21,6 +21,8 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_shell::ShellExt;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
+mod update;  // Update now: installs the newer version the engine downloaded and checked, and starts it again
+
 const PORTS: std::ops::RangeInclusive<u16> = 8045..=8048;
 
 #[derive(Default)]
@@ -344,6 +346,8 @@ fn start_engine(app: &AppHandle) -> tauri::Result<()> {
                         start_at_login(&app, start != "manual");
                     } else if let Some(order) = line.trim().strip_prefix("LIPA_PAIR ") {
                         ask_pair(&app, order);
+                    } else if let Some(order) = line.trim().strip_prefix("LIPA_UPDATE ") {
+                        update::install(&app, order);
                     } else if let Some(on) = line.trim().strip_prefix("LIPA_LISTENING=") {
                         listening(&app, on == "on");
                     } else if line.trim() == "Ready." {  // Microphone always on: it starts listening now, as if you tapped

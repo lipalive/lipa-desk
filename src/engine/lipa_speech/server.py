@@ -42,7 +42,7 @@ from .ports import Ear, Mouth
 from .settings import Settings
 from .pairing import Pairing
 from .awake import Awake
-from .newer import RELEASES, is_newer, latest
+from .newer import RELEASES, Updater, is_newer, latest, update_file
 import lipa_core
 from lipa_core import Action
 from . import crew
@@ -120,7 +120,8 @@ class Loading:
 def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | None" = None, brain_for=None,
              loading: "Loading | None" = None, brains: "dict | None" = None,
              agents: "list | None" = None, in_app: bool = False, remake=None, pairing: "Pairing | None" = None,
-             confirm=None) -> web.Application:
+             confirm=None, updater: "Updater | None" = None) -> web.Application:
+    updater = updater or Updater()  # Update now: only in the desktop app (newer.py)
     pairing = pairing or Pairing()  # This app's token for the connected page (pairing.py)
     # Asks you before pairing: async (name, page) -> True to allow. In the desktop app, its own Allow / Deny window, answered
     # over its private pipe, which no other program can write to. On its own (scripts, tests): allowed.
@@ -320,6 +321,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
                 "in_app": in_app, "agent": settings.agent, "talks": talks[0],
                 "start_at_login": settings.start_at_login, "listen": settings.listen,
                 "wake_word": settings.wake_word, "updates": settings.updates, "newer": newer[0],
+                "can_update": updater.can, "updating": updater.state,
                 "ready": loading.ready, "step": loading.step, "first_time": loading.first_time, "version": VERSION,
                 "parts": parts(), "notes": notes}
 
@@ -454,6 +456,23 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         webbrowser.open(OPENS.get(page, OPENS["lipa"]) if isinstance(page, str) else OPENS["lipa"])  # Only these, never a page the request names
         return web.json_response({"ok": True})
 
+    async def check_update(request: web.Request):
+        """Settings › Updates › Check now: asks GitHub at once, even when set to never (you asked)."""
+        if not same_page(request):
+            return web.json_response({"error": "Only this app can do that."}, status=403)
+        found = await latest(request.app[HTTP])
+        if is_newer(found, VERSION):
+            newer[0] = found
+        return web.json_response({"latest": found, "version": VERSION, "newer": newer[0] if is_newer(found, VERSION) else ""})
+
+    async def update_now(request: web.Request):
+        """The footer's Update now: downloads the newer version, checks it, and the desktop app installs it and restarts."""
+        if not same_page(request):
+            return web.json_response({"error": "Only this app can do that."}, status=403)
+        if not updater.start(request.app[HTTP], newer[0]):
+            return web.json_response({"error": "Nothing to update to here."}, status=400)
+        return web.json_response(updater.state)
+
     listening = [0]  # Calls listening for the wake word right now
     newer = [""]  # A newer lipa desk on GitHub ("0.3.7"), when Settings › Updates says to tell
 
@@ -517,7 +536,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
 
     app.cleanup_ctx.append(session)
     app.add_routes([web.get("/", home), web.get("/lipa-speech/settings", get_settings), web.post("/lipa-speech/settings", save_settings),
-                    web.post("/lipa-speech/open-lipa", open_lipa), web.get("/lipa-speech/agents/{name}/{file}", agent_file),
+                    web.post("/lipa-speech/open-lipa", open_lipa), web.post("/lipa-speech/check-update", check_update), web.post("/lipa-speech/update", update_now), web.get("/lipa-speech/agents/{name}/{file}", agent_file),
                     web.post("/lipa-speech/agents/{name}/do", agent_do), web.post("/lipa-speech/agents/{name}/settings", agent_setting),
                     web.get("/lipa-speech/kit/{file}", kit),
                     web.post("/lipa-speech/hear", api_hear), web.post("/lipa-speech/speak", api_speak),
@@ -527,7 +546,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
     return app
 
 
-def listen_to_app(tell, answer=lambda id_, allowed: None) -> None:
+def listen_to_app(tell, answer=lambda id_, allowed: None, update_failed=lambda: None) -> None:
     """Started by the desktop app: it tells us when its player window closes, and your answer to "Pair with ...?"
     (pair-allow 3 / pair-deny 3); we stop when it goes away (its pipe to us closes), even if it was killed. Our agents'
     stdin closes with us, so they stop too."""
@@ -540,6 +559,8 @@ def listen_to_app(tell, answer=lambda id_, allowed: None) -> None:
                 tell("player-closed")
             elif len(words) == 2 and words[0] in ("pair-allow", "pair-deny") and words[1].isdigit():
                 answer(int(words[1]), words[0] == "pair-allow")
+            elif words == ["update-failed"]:  # It couldn't install the update: carry on as before
+                update_failed()
         os._exit(0)
 
     threading.Thread(target=watch, daemon=True).start()
@@ -618,12 +639,14 @@ def main() -> None:
         finally:
             asking.pop(id_, None)
 
+    # Update now: only the packaged engine in the desktop app (a dev engine runs from source; there is no app to swap)
+    updater = Updater(update_file() if in_app and getattr(sys, "frozen", False) else "", cache / "update")
     if in_app:
-        listen_to_app(tell, answer)
+        listen_to_app(tell, answer, updater.failed)
     skills = [a.skills for a in agents]
     brains = make_brains(cache / "models", skills, settings.own_model, settings.runner)  # Settings' Brain, as this computer runs it
     remake = lambda own, runner: {k: v for k, v in make_brains(cache / "models", skills, own, runner).items() if k != "rules"}
-    app = make_app(ear, mouth, settings, path, loading=loading, agents=agents, brains=brains, in_app=in_app, remake=remake,
+    app = make_app(ear, mouth, settings, path, loading=loading, agents=agents, brains=brains, in_app=in_app, remake=remake, updater=updater,
                    pairing=Pairing(cache / "lipa-token"), confirm=confirm if in_app else None)
     holder["app"] = app
 

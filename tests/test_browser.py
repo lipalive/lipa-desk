@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from agents.user.browser import Browser
+from agents.system.browser import Browser
 from agents.user.linkedin_jobs import LinkedInJobs
 from agents.user.x_post import XPost
 from agents.user.youtube import YouTube
@@ -35,7 +35,7 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(opened, ["https://www.amazon.com/s?k=running%20shoes"])
 
     def test_every_site_it_opens_is_one_of_its_own(self):
-        from agents.user.browser.rules import SITES
+        from agents.system.browser.rules import SITES
         a, _ = agent()
         for page, search in SITES.values():
             for url in filter(None, (page, search and search + "x")):

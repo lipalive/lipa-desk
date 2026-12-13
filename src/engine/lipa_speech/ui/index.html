@@ -271,7 +271,7 @@
   <footer><a class="lipa-link" data-page="source" title="lipa desk on GitHub">lipa desk</a> <span id="version"></span>
     <span id="newer" hidden>· Version <span id="newerVersion"></span> is out:
       <a id="updateNow" hidden title="Download it, install it and restart lipa desk">Update now</a><span id="orDownload" hidden> or</span>
-      <a class="lipa-link" data-page="update" title="Download it from GitHub">download it</a></span>
+      <a id="downloadIt" class="lipa-link" data-page="update" title="Download it from GitHub">download it</a></span>
     <span id="updating" hidden>· <span id="updatingText"></span></span></footer>
 </main>
 <script>
@@ -749,7 +749,10 @@ function showUpdate(s) {
   const u = s.updating || {}, busy = !!u.step;
   $('newer').hidden = !s.newer || busy;
   $('newerVersion').textContent = s.newer || '';
-  $('updateNow').hidden = $('orDownload').hidden = !s.can_update;
+  // Update now where it can; the download link only where it can't, or once Update now has failed
+  $('updateNow').hidden = !s.can_update;
+  $('orDownload').hidden = !(s.can_update && u.error);
+  $('downloadIt').hidden = s.can_update && !u.error;
   $('updating').hidden = !busy && !u.error;
   $('updatingText').textContent = u.step === 'downloading'
     ? `Downloading ${u.version}… ${u.total ? Math.floor(100 * u.done / u.total) : 0}%`

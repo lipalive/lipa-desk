@@ -115,11 +115,10 @@
   .agent b::-webkit-scrollbar { display: none; }  /* One line that scrolls sideways, without a scrollbar */
   .agent b.more { mask-image: linear-gradient(90deg, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); }
   .agent .acts { display: flex; gap: 4px; align-items: center; }
-  .agent .acts .switch, .agent .acts .locked { margin-left: 4px; }
+  .agent .acts .switch { margin-left: 4px; }
   .tiny { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 8px; }
   .tiny svg { width: 15px; height: 15px; }
   .small { padding: 6px 10px; font-size: 13px; }
-  .locked { display: inline-block; width: 40px; flex: none; text-align: center; color: var(--muted); font-size: 14px; }  /* Where a switch would be */
   .switch { position: relative; width: 32px; height: 18px; padding: 0; border-radius: 999px; background: #d4d4de; flex: none; transition: background .15s; }
   .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff;
     box-shadow: 0 1px 2px rgba(17, 17, 27, .2); transition: left .15s; }
@@ -543,7 +542,7 @@ function showAgents(agents) {
     + '<span class="acts">'
     + (a.kind !== 'system' || a.settings_page ? `<button class="tiny" data-open="settings" title="Settings" aria-label="Settings">${GEAR}</button>` : '')
     + (a.kind !== 'system' || a.widget ? `<button class="tiny" data-open="preview" title="Preview" aria-label="Preview">${EYE}</button>` : '')
-    + (a.kind === 'system' ? '<span class="locked" title="Part of lipa desk: always on" aria-label="Always on">🔒</span>'  // No switch
+    + (a.kind === 'system' ? ''  // Always on: no switch
        : `<button class="switch${a.on ? ' on' : ''}" role="switch" aria-checked="${a.on}" aria-label="${esc(a.title)} on or off"></button>`)
     + '</span></div>';
   const html = JSON.stringify(agents);

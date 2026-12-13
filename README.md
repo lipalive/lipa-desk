@@ -55,9 +55,12 @@ you speak -> speech to text (here) -> an agent here does it (YouTube, Clock, you
 ## Agents
 
 - **System agents** come with lipa desk and are always on: [Clock](src/agents/system/clock/README.md) ("What time is it?") and
-  [Schedule](src/agents/system/schedule/README.md) ("Remind me to call mom at 6 pm", "In 20 minutes, play Payal").
+  [Schedule](src/agents/system/schedule/README.md) ("Remind me to call mom at 6 pm", "In 20 minutes, play Payal", "Remind
+  me every day at 9 to drink water").
 - **User agents** add the skills you choose:
   - [YouTube](src/agents/user/youtube/README.md): "Play lo-fi jazz", "Pause"
+  - [Open websites](src/agents/user/browser/README.md): "Open Gmail", "Search Amazon for running shoes", and sites you add,
+    in a new tab of your browser
   - [Focused](src/agents/user/focused/README.md): stops reels after ten, and long stays on addictive sites (Mac first)
   - [Weather](src/agents/user/weather/README.md): "Will it rain tomorrow?", "Weather in London" (off until you switch it on)
   - [Find jobs on LinkedIn](src/agents/user/linkedin_jobs/README.md): "Apply for a job" opens LinkedIn Jobs, searched and

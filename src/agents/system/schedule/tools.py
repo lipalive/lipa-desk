@@ -7,20 +7,21 @@ from pathlib import Path
 
 from lipa_core import Agent
 
-from .rules import SOON, due, understand
+from .rules import SOON, due, every_words, following, repeat_of, understand
 
 MOST = 20                     # Things scheduled at once
 AHEAD = timedelta(days=7)     # How far ahead
 LATE = timedelta(minutes=10)  # Still done this late (lipa desk was closed, the computer asleep); later, only said as missed
 LONGEST = 120                 # Letters kept of what to do
 AWAKE = timedelta(hours=1)    # The computer is kept from sleeping by itself this long before the next one is due
+SHORTEST = 15                 # Minutes: the shortest repeat ("every 15 minutes")
 
 
 class Schedule(Agent):
     SKILL = Path(__file__).with_name("SKILL.md")
     RULES = understand
     SETTINGS = {"later": ("do", "remind"),  # Without "remind me": done then, or (remind) only said as a reminder
-                "tasks": ""}  # What is scheduled, as JSON: [{"id", "at", "kind": remind|later, "what"}], kept by lipa desk
+                "tasks": ""}  # What is scheduled, as JSON: [{"id", "at", "kind": remind|later, "what", "every"?}], kept by lipa desk
     WATCH = 10                # Seconds between looks at the clock
 
     def __init__(self, now: "callable" = datetime.now, say=None, run=None, stay_awake=None, **kwargs):
@@ -48,7 +49,7 @@ class Schedule(Agent):
         tasks = self.tasks()
         if not tasks:
             return "Nothing is scheduled."
-        said = "; ".join(f"{self.spoken(t['at'])}, {self.what(t)}" for t in tasks)
+        said = "; ".join(f"{self.when(t)}, {self.what(t)}" for t in tasks)
         return f"You have {len(tasks)}: {said}." if len(tasks) > 1 else f"You have one: {said}."
 
     async def cancel(self, target: str) -> str:
@@ -61,11 +62,26 @@ class Schedule(Agent):
             elif target.startswith("#"):  # Its ✕ in Settings
                 gone = [t for t in tasks if f"#{t['id']}" == target]
             else:  # "the reminder to call mom"
-                gone = [t for t in tasks if target.lower() in t["what"].lower()][:1]
+                gone = self.about(tasks, target)[:1]
             if not gone:
                 return "Nothing like that is scheduled." if tasks else "Nothing is scheduled."
             self.keep([t for t in tasks if t not in gone])
-        return f"Cancelled all {len(gone)}." if len(gone) > 1 else f"Cancelled: {self.what(gone[0])}, {self.spoken(gone[0]['at'])}."
+        return f"Cancelled all {len(gone)}." if len(gone) > 1 else f"Cancelled: {self.what(gone[0])}, {self.when(gone[0])}."
+
+    async def skip(self, target: str) -> str:
+        """The next time of a repeating one is skipped; it goes on after. One that doesn't repeat is cancelled."""
+        with self.lock:
+            tasks = self.tasks()
+            found = tasks[:1] if target == "next" else [t for t in tasks if f"#{t['id']}" == target] or self.about(tasks, target)[:1]
+            if not found:
+                return "Nothing like that is scheduled." if tasks else "Nothing is scheduled."
+            t = found[0]
+            if not t.get("every"):
+                self.keep([x for x in tasks if x is not t])
+                return f"That one doesn't repeat, so I cancelled it: {self.what(t)}, {self.spoken(t['at'])}."
+            t["at"] = following(t["every"], datetime.fromisoformat(t["at"])).isoformat(timespec="seconds")
+            self.keep(tasks)
+        return f"Skipped. Next {self.spoken(t['at'])}: {self.what(t)}."
 
     # Keeping watch
 
@@ -74,15 +90,22 @@ class Schedule(Agent):
         now = self.now()
         with self.lock:
             tasks = self.tasks()
-            due_now = [t for t in tasks if datetime.fromisoformat(t["at"]) <= now]
+            due_now = [(t, t["at"]) for t in tasks if datetime.fromisoformat(t["at"]) <= now]
+            for t, _ in due_now:  # A repeating one moves to its next time to come (once, however many were missed)
+                if t.get("every"):
+                    nxt = following(t["every"], datetime.fromisoformat(t["at"]))
+                    while nxt <= now:
+                        nxt = following(t["every"], nxt)
+                    t["at"] = nxt.isoformat(timespec="seconds")
+            kept = sorted([t for t in tasks if t.get("every") or all(t is not d for d, _ in due_now)], key=lambda t: t["at"])
             if due_now:
-                self.keep([t for t in tasks if t not in due_now])
-        self.keep_awake([t for t in tasks if t not in due_now], now)
-        for t in due_now:
-            at = datetime.fromisoformat(t["at"])
+                self.keep(kept)
+        self.keep_awake(kept, now)
+        for t, was in due_now:
+            at = datetime.fromisoformat(was)
             reminder = "It's time." if t["what"] == SOON else f"Reminder: {t['what']}."
             if now - at > LATE:
-                self.say(f"Missed while lipa desk was off, {self.spoken(t['at'])}: {t['what']}.")
+                self.say(f"Missed while lipa desk was off, {self.spoken(was)}: {t['what']}.")
             elif t["kind"] == "remind" or self.setting("later") == "remind":  # Settings: only remind me
                 self.say(reminder)
             else:
@@ -99,17 +122,20 @@ class Schedule(Agent):
     def status(self) -> dict:
         """For its widget and settings page: what is scheduled, the next first."""
         tasks = self.tasks()
-        return {"visible": bool(tasks), "tasks": [{"id": t["id"], "when": self.spoken(t["at"]), "what": t["what"], "kind": t["kind"]}
-                                                  for t in tasks]}
+        return {"visible": bool(tasks), "tasks": [{"id": t["id"], "when": self.spoken(t["at"]), "what": t["what"], "kind": t["kind"],
+                                                   "every": every_words(t["every"]) if t.get("every") else ""} for t in tasks]}
 
     # Its own
 
     def add(self, kind: str, what: str, when: str) -> str:
         now = self.now()
-        at = due(when, now)
+        every = repeat_of(when, now)
+        if every and every.get("minutes", SHORTEST) < SHORTEST:
+            return f"The shortest repeat is every {SHORTEST} minutes."
+        at = following(every, now) if every else due(when, now)
         if at is None:
             return "That time has passed. Say it again with a time to come."
-        if at - now > AHEAD:
+        if at - now > AHEAD and not every:
             return "I can only schedule up to a week ahead."
         with self.lock:
             tasks = self.tasks()
@@ -117,18 +143,46 @@ class Schedule(Agent):
                 return f"You already have {MOST} scheduled. Cancel one first."
             task = {"id": max([t["id"] for t in tasks] + [0]) + 1, "at": at.isoformat(timespec="seconds"), "kind": kind,
                     "what": what.strip()[:LONGEST]}
+            if every:
+                task["every"] = every
             self.keep(tasks + [task])
-        return f"Okay. {self.spoken(task['at'])[:1].upper()}{self.spoken(task['at'])[1:]}, {self.promise(task)}."
+        said = f"Okay. {self.when(task)[:1].upper()}{self.when(task)[1:]}, {self.promise(task)}."
+        return f"{said} First {self.spoken(task['at'])}." if every and "minutes" not in every else said
 
     def tasks(self) -> list:
         """What is scheduled, the next first; nothing when what is kept can't be read."""
         try:
             tasks = json.loads(self.setting("tasks") or "[]")
             tasks = [t for t in tasks if isinstance(t, dict) and isinstance(t.get("id"), int) and isinstance(t.get("what"), str)
-                     and t.get("kind") in ("remind", "later") and datetime.fromisoformat(str(t.get("at")))]
+                     and t.get("kind") in ("remind", "later") and datetime.fromisoformat(str(t.get("at")))
+                     and (t.get("every") is None or self.fine(t["every"]))]
         except (ValueError, TypeError):
             return []
         return sorted(tasks, key=lambda t: t["at"])
+
+    @staticmethod
+    def fine(every) -> bool:
+        """A repeat as kept, checked (the file can be edited by hand)."""
+        if not isinstance(every, dict):
+            return False
+        if "minutes" in every:
+            return isinstance(every["minutes"], int) and every["minutes"] >= SHORTEST
+        time = every.get("time")
+        if not isinstance(time, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time):
+            return False
+        if "month_day" in every:
+            return isinstance(every["month_day"], int) and 1 <= every["month_day"] <= 31
+        days = every.get("days")
+        return isinstance(days, list) and bool(days) and all(isinstance(d, int) and 0 <= d <= 6 for d in days)
+
+    @staticmethod
+    def about(tasks: list, words: str) -> list:
+        """The ones about words: "call mom", or "water" for "drink water"."""
+        return [t for t in tasks if words.lower() in t["what"].lower()]
+
+    def when(self, t: dict) -> str:
+        """ "at 6 PM", or for a repeating one "every day at 9 AM"."""
+        return every_words(t["every"]) if t.get("every") else self.spoken(t["at"])
 
     def keep(self, tasks: list) -> None:
         self.set_setting("tasks", json.dumps(tasks, separators=(",", ":")))

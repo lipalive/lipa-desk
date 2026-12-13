@@ -1,5 +1,7 @@
 """The schedule's Simple rules: what to do, and when, as it was said ("in 20 minutes", "at 6 pm", "tomorrow at 9"), and when
-that is (due). "Remind me ..." is a reminder; anything else said with a time is done then, as if you said it."""
+that is (due). "Remind me ..." is a reminder; anything else said with a time is done then, as if you said it. Said with
+"every" ("every day at 9", "every Monday", "every 2 hours", "on the 1st of every month") it repeats (repeat_of, following)."""
+import calendar
 import re
 from datetime import datetime, timedelta
 
@@ -18,15 +20,23 @@ CLOCK = rf"(?:at\s+)?(?:\d{{1,2}}(?:[:.]\d{{2}})?\s*{AMPM}|noon|midnight)|at\s+\
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 PART = r"(?:morning|afternoon|evening|night)"
 DAY = rf"(?:today|tonight|tomorrow(?:\s+{PART})?|this\s+{PART}|(?:on\s+)?(?:{'|'.join(WEEKDAYS)})(?:\s+{PART})?)"
-WHEN = rf"(?:{IN}|(?:{DAY}\s+)?(?:{CLOCK})(?:\s+{DAY})?|{DAY})"
-FIRST = re.compile(rf"^({WHEN})\s*,?\s+(.+)$", re.I)   # "At 6 pm, play Payal"
-LAST = re.compile(rf"^(.+?)\s*,?\s+({WHEN})$", re.I)   # "Play Payal at 6 pm"
+DAYS = rf"(?:{'|'.join(WEEKDAYS)})"
+ORDINAL = r"(\d{1,2})(?:st|nd|rd|th)?"
+EVERY_UNIT = rf"every\s+(?:({NUMBER})\s+)?(minutes?|mins?|hours?|hrs?)"  # "every 2 hours", "every hour"
+EVERY_DAY = (rf"(?:every\s+(?:day|morning|afternoon|evening|night|weekdays?|weekends?|{DAYS}(?:\s*(?:,|and)\s*{DAYS})*)"
+             rf"(?:\s+{PART})?|daily|on\s+(?:weekdays|weekends|{DAYS}s(?:\s*(?:,|and)\s*{DAYS}s)*))")
+EVERY_MONTH = rf"(?:every\s+month\s+on\s+the\s+{ORDINAL}|on\s+the\s+{ORDINAL}\s+of\s+every\s+month)"
+REPEAT = rf"(?:{EVERY_UNIT}|(?:(?:{CLOCK})\s+)?(?:{EVERY_DAY}|{EVERY_MONTH})(?:\s+(?:{CLOCK}))?)"
+WHEN = rf"(?:{REPEAT}|{IN}|(?:{DAY}\s+)?(?:{CLOCK})(?:\s+{DAY})?|{DAY})"
+FIRST = re.compile(rf"^(?P<when>{WHEN})\s*,?\s+(?P<what>.+)$", re.I)   # "At 6 pm, play Payal"
+LAST = re.compile(rf"^(?P<what>.+?)\s*,?\s+(?P<when>{WHEN})$", re.I)   # "Play Payal at 6 pm"
 REMIND = re.compile(r"^(?:remind\s+me|set\s+(?:a|an)\s+reminder|add\s+(?:a|an)\s+reminder|create\s+(?:a|an)\s+reminder|"
                     r"(?:don't|do\s+not)\s+let\s+me\s+forget)\b\s*(?:(?:to|about|that|for)\s+)?", re.I)
 TIMER = re.compile(rf"^(?:set\s+)?(?:a\s+)?timer\s+(?:for\s+)?({NUMBER}\s+{UNIT})$", re.I)
 TO = re.compile(r"^(?:to|about|that)\s+", re.I)
-CANCEL = re.compile(r"^(?:cancel|delete|remove|clear|forget)\s+(?:(all)\s+)?(?:(?:of\s+)?(?:my|the)\s+)?(?:(next)\s+)?"
-                    r"(?:reminders?|scheduled\s+tasks?|tasks?|schedule)(?:\s+(?:to|about|for)\s+(.+))?$", re.I)
+SKIP = re.compile(r"^skip\s+(?:the\s+)?(?:next\s+)?(?:(.+?)\s+)?(?:reminders?|tasks?)(?:\s+(?:to|about|for)\s+(.+))?$", re.I)
+CANCEL = re.compile(r"^(?:cancel|delete|remove|clear|forget|stop)\s+(?:(all)\s+)?(?:(?:of\s+)?(?:my|the)\s+)?(?:(next)\s+)?"
+                    r"(?:(?!scheduled\b)(.+?)\s+)?(?:reminders?|scheduled\s+tasks?|tasks?|schedule)(?:\s+(?:to|about|for)\s+(.+))?$", re.I)
 UPCOMING = re.compile(r"^(?:what(?:'s|\s+is|\s+are)\s+(?:my\s+)?(?:reminders|scheduled|on\s+my\s+schedule)|"
                       r"(?:list|show|read|tell\s+me)\s+(?:all\s+)?(?:my\s+)?(?:reminders|scheduled\s+tasks)|"
                       r"do\s+i\s+have\s+any\s+reminders|any\s+reminders)$", re.I)
@@ -48,10 +58,10 @@ def when_of(said: str) -> str:
 
 def split(t: str) -> "tuple[str, str] | None":
     """(what, when) from "At 6 pm, play Payal" or "Play Payal at 6 pm"."""
-    for pattern, what, when in ((FIRST, 2, 1), (LAST, 1, 2)):
+    for pattern in (FIRST, LAST):
         m = pattern.match(t)
-        if m and m.group(what).strip():
-            return TO.sub("", m.group(what).strip(" ,")), when_of(m.group(when))
+        if m and m.group("what").strip():
+            return TO.sub("", m.group("what").strip(" ,")), when_of(m.group("when"))
     return None
 
 
@@ -59,10 +69,14 @@ def understand(text: str) -> "Action | None":
     t = plain(text)
     if UPCOMING.match(t):
         return Action("upcoming")
+    m = SKIP.match(t)
+    if m:
+        return Action("skip", m.group(2) or m.group(1) or "next")
     m = CANCEL.match(t)
     if m:
-        every = m.group(1) or (not m.group(2) and not m.group(3) and t.lower().endswith("s"))  # "Cancel my reminders"
-        return Action("cancel", "all" if every else m.group(3) or "next")
+        named = m.group(4) or m.group(3)  # "the reminder to drink water", "the water reminder"
+        every = m.group(1) or (not m.group(2) and not named and t.lower().endswith("s"))  # "Cancel my reminders"
+        return Action("cancel", "all" if every else named or "next")
     timer = TIMER.match(t)
     if timer:
         return Action("remind", SOON, when_of("in " + timer.group(1)))
@@ -74,7 +88,7 @@ def understand(text: str) -> "Action | None":
     found = split(t)
     if found and REMIND.match(found[0]):  # "At 6 pm, remind me to call mom"
         return remind(found[0][REMIND.match(found[0]).end():] + " " + found[1])
-    if found and not re.fullmatch(DAY, found[1], re.I):  # Done then: at a time, not just "tomorrow"
+    if found and (not re.fullmatch(DAY, found[1], re.I) or re.fullmatch(REPEAT, found[1], re.I)):  # At a time, not just "tomorrow"
         return Action("later", *found)
     return None
 
@@ -149,3 +163,93 @@ def on_day(w: str, now: datetime) -> "tuple":
             ahead = (i - now.weekday()) % 7 or 7  # "Monday", said on a Monday: next week's
             return now.date() + timedelta(days=ahead), part
     return None, part
+
+
+# Repeating: "every day at 9" -> {"days": [0..6], "time": "09:00"}; "every 2 hours" -> {"minutes": 120};
+# "on the 1st of every month" -> {"month_day": 1, "time": "09:00"}. Kept with the task; its next time comes from following().
+
+PART_HOURS = {"morning": 9, "afternoon": 14, "evening": 18, "night": 20}
+
+
+def repeat_of(when: str, now: datetime) -> "dict | None":
+    """The repeat said in when, or None when it doesn't repeat. "at 6", said alone, is whichever 6 o'clock comes next."""
+    w = when_of(when)
+    if not re.fullmatch(REPEAT, w, re.I):
+        return None
+    unit = re.fullmatch(EVERY_UNIT, w, re.I)
+    if unit:
+        n = number(unit.group(1)) if unit.group(1) else 1
+        return {"minutes": n * (60 if unit.group(2).startswith("h") else 1)}
+    clock = re.search(CLOCK, w, re.I)
+    part = re.search(PART, w)
+    hour = PART_HOURS.get(part.group(0), 9) if part else 9
+    time = f"{hour:02d}:00"
+    if clock:
+        said = clock.group(0) + (f" {part.group(0)}" if part else "")
+        if not part and not re.search(r"[ap]m|noon|midnight", said):  # "every day at 9": the usual 9, 7 to 11 AM, 12 to 6 PM
+            h = re.search(r"\d{1,2}", said)
+            if h and 1 <= int(h.group(0)) <= 12:
+                said += " am" if 7 <= int(h.group(0)) <= 11 else " pm"
+        at = due(said, now)
+        if at is None:
+            return None
+        time = f"{at:%H:%M}"
+    month = re.search(EVERY_MONTH, w, re.I)
+    if month:
+        day = int(month.group(1) or month.group(2))
+        return {"month_day": day, "time": time} if 1 <= day <= 31 else None
+    if re.search(r"weekdays?", w):
+        days = [0, 1, 2, 3, 4]
+    elif re.search(r"weekends?", w):
+        days = [5, 6]
+    else:
+        days = sorted({i for i, name in enumerate(WEEKDAYS) if name in w}) or list(range(7))  # "every day", "daily"
+    return {"days": days, "time": time}
+
+
+def following(rule: dict, after: datetime) -> datetime:
+    """The repeat's next time after after."""
+    if "minutes" in rule:
+        return after + timedelta(minutes=rule["minutes"])
+    hour, minute = (int(n) for n in rule["time"].split(":"))
+    if "month_day" in rule:
+        year, month = after.year, after.month
+        for _ in range(13):
+            day = min(rule["month_day"], calendar.monthrange(year, month)[1])  # The 31st: a short month's last day
+            at = datetime(year, month, day, hour, minute)
+            if at > after:
+                return at
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+    for ahead in range(8):
+        d = after.date() + timedelta(days=ahead)
+        at = datetime.combine(d, datetime.min.time()).replace(hour=hour, minute=minute)
+        if d.weekday() in rule["days"] and at > after:
+            return at
+    raise ValueError(f"No next time for {rule}")
+
+
+def every_words(rule: dict) -> str:
+    """ "every day at 9 AM", "every weekday at 8 AM", "every Monday and Thursday at 10 AM", "every 2 hours",
+    "on the 1st of every month at 9 AM"."""
+    if "minutes" in rule:
+        m = rule["minutes"]
+        if m % 60 == 0:
+            return "every hour" if m == 60 else f"every {m // 60} hours"
+        return f"every {m} minutes"
+    hour, minute = (int(n) for n in rule["time"].split(":"))
+    clock = f"{hour % 12 or 12} {'AM' if hour < 12 else 'PM'}" if minute == 0 else f"{hour % 12 or 12}:{minute:02d} {'AM' if hour < 12 else 'PM'}"
+    if "month_day" in rule:
+        d = rule["month_day"]
+        nth = "th" if 10 <= d % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(d % 10, "th")
+        return f"on the {d}{nth} of every month at {clock}"
+    days = rule["days"]
+    if len(days) == 7:
+        named = "day"
+    elif days == [0, 1, 2, 3, 4]:
+        named = "weekday"
+    elif days == [5, 6]:
+        named = "weekend"
+    else:
+        names = [WEEKDAYS[i].capitalize() for i in days]
+        named = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return f"every {named} at {clock}"

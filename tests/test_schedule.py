@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timedelta
 
 from agents.system.schedule import SKILLS, Schedule
-from agents.system.schedule.rules import due
+from agents.system.schedule.rules import due, following, repeat_of
 from lipa_core import Memory
 
 NOW = datetime(2026, 12, 12, 15, 5)  # A Saturday
@@ -46,6 +46,84 @@ class RulesTests(unittest.TestCase):
                          ("on monday", datetime(2026, 12, 14, 9, 0)), ("saturday at 9 am", datetime(2026, 12, 19, 9, 0))]:
             self.assertEqual(due(when, NOW), at, when)
         self.assertIsNone(due("today at 9 am", NOW))  # Gone already
+
+
+class RepeatTests(unittest.TestCase):
+    def test_what_repeats_and_when_next(self):  # NOW is Saturday 3:05 PM
+        for when, rule, nxt in [
+                ("every day at 9", {"days": list(range(7)), "time": "09:00"}, datetime(2026, 12, 13, 9, 0)),  # The usual 9: AM
+                ("every day at 6", {"days": list(range(7)), "time": "18:00"}, datetime(2026, 12, 12, 18, 0)),  # PM
+                ("every morning", {"days": list(range(7)), "time": "09:00"}, datetime(2026, 12, 13, 9, 0)),
+                ("every evening at 7", {"days": list(range(7)), "time": "19:00"}, datetime(2026, 12, 12, 19, 0)),
+                ("every weekday at 8 am", {"days": [0, 1, 2, 3, 4], "time": "08:00"}, datetime(2026, 12, 14, 8, 0)),
+                ("every weekend", {"days": [5, 6], "time": "09:00"}, datetime(2026, 12, 13, 9, 0)),
+                ("on mondays and thursdays at 6 pm", {"days": [0, 3], "time": "18:00"}, datetime(2026, 12, 14, 18, 0)),
+                ("every saturday at 4 pm", {"days": [5], "time": "16:00"}, datetime(2026, 12, 12, 16, 0)),  # Today, still to come
+                ("every 2 hours", {"minutes": 120}, datetime(2026, 12, 12, 17, 5)),
+                ("every 30 minutes", {"minutes": 30}, datetime(2026, 12, 12, 15, 35)),
+                ("on the 1st of every month", {"month_day": 1, "time": "09:00"}, datetime(2027, 1, 1, 9, 0))]:
+            self.assertEqual(repeat_of(when, NOW), rule, when)
+            self.assertEqual(following(rule, NOW), nxt, when)
+        self.assertIsNone(repeat_of("at 6 pm", NOW))
+        self.assertIsNone(repeat_of("tomorrow", NOW))
+
+    def test_the_31st_in_a_short_month_is_its_last_day(self):
+        self.assertEqual(following({"month_day": 31, "time": "09:00"}, datetime(2027, 2, 1)), datetime(2027, 2, 28, 9, 0))
+
+    def test_it_says_it_each_time_and_stays(self):
+        clock = Clock()
+        agent, said, _ = schedule(clock)
+        self.assertEqual(ask(agent, "Remind me every day at 9 to drink water"),
+                         "Okay. Every day at 9 AM, I'll remind you: drink water. First tomorrow at 9 AM.")
+        for day in (13, 14):
+            clock.now = datetime(2026, 12, day, 9, 0, 5)
+            agent.watch()
+            agent.watch()
+        self.assertEqual(said, ["Reminder: drink water.", "Reminder: drink water."])
+        self.assertEqual(agent.status()["tasks"][0]["every"], "every day at 9 AM")
+        self.assertEqual(agent.tasks()[0]["at"], "2026-12-15T09:00:00")
+
+    def test_missed_while_off_is_said_once_then_it_goes_on(self):
+        clock = Clock()
+        agent, said, _ = schedule(clock)
+        ask(agent, "Remind me every hour to stretch")
+        clock.now = NOW + timedelta(hours=5, minutes=30)  # Closed for 5 hours
+        agent.watch()
+        self.assertEqual(said, ["Missed while lipa desk was off, at 4:05 PM: stretch."])
+        self.assertEqual(agent.tasks()[0]["at"], "2026-12-12T21:05:00")
+
+    def test_a_task_repeats_through_the_other_agents(self):
+        clock = Clock()
+        agent, _, ran = schedule(clock)
+        ask(agent, "Every weekday at 8 am, tell me the weather")
+        clock.now = datetime(2026, 12, 14, 8, 0, 5)
+        agent.watch()
+        self.assertEqual(ran, [("tell me the weather", "Reminder: tell me the weather.")])
+
+    def test_skip_moves_it_one_time_and_cancel_ends_it(self):
+        agent, _, _ = schedule()
+        ask(agent, "Remind me every day at 9 to drink water")
+        self.assertEqual(ask(agent, "Skip the next water reminder"), "Skipped. Next on Monday at 9 AM: drink water.")
+        self.assertEqual(ask(agent, "What are my reminders?"), "You have one: every day at 9 AM, drink water.")
+        self.assertEqual(ask(agent, "Stop the water reminder"), "Cancelled: drink water, every day at 9 AM.")
+        self.assertEqual(agent.tasks(), [])
+
+    def test_skip_cancels_one_that_doesnt_repeat(self):
+        agent, _, _ = schedule()
+        ask(agent, "Remind me to call mom at 6 pm")
+        self.assertEqual(ask(agent, "Skip the next reminder"), "That one doesn't repeat, so I cancelled it: call mom, at 6 PM.")
+
+    def test_not_more_often_than_every_15_minutes(self):
+        agent, _, _ = schedule()
+        self.assertEqual(ask(agent, "Remind me every 5 minutes to blink"), "The shortest repeat is every 15 minutes.")
+        self.assertEqual(agent.tasks(), [])
+
+    def test_a_repeat_edited_by_hand_into_nonsense_is_left_out(self):
+        agent, _, _ = schedule()
+        agent.keep([{"id": 1, "at": "2026-12-13T09:00:00", "kind": "remind", "what": "x", "every": {"minutes": 1}},
+                    {"id": 2, "at": "2026-12-13T09:00:00", "kind": "remind", "what": "y", "every": {"days": [9], "time": "09:00"}},
+                    {"id": 3, "at": "2026-12-13T09:00:00", "kind": "remind", "what": "z", "every": {"days": [0], "time": "09:00"}}])
+        self.assertEqual([t["id"] for t in agent.tasks()], [3])
 
 
 class ScheduleTests(unittest.TestCase):

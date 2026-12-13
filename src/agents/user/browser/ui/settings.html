@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Open websites, its settings page in Settings › Agents. Its settings are declared in ../tools.py (SETTINGS). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/lipa-speech/kit/lipa.css">
+</head>
+<body>
+<label for="sites">Your own sites</label>
+<textarea id="sites" rows="5" maxlength="2000" placeholder="school = myschool.edu&#10;bank = mybank.com" spellcheck="false"></textarea>
+<div class="hint">One per line: the name you'll say, then its address. Then say “Open school”. Its own: Google, Gmail, Drive,
+  Maps, GitHub, Wikipedia, Amazon, Reddit, ChatGPT and more. They open in a new tab of your browser.</div>
+<script src="/lipa-speech/kit/lipa.js"></script>
+<script>
+  const sites = document.getElementById('sites');
+  // Kept on one line, by commas; shown one per line
+  lipa.settings.on((s) => { if (document.activeElement !== sites) sites.value = (s.sites || '').split(/\s*,\s*/).filter(Boolean).join('\n'); });
+  sites.onchange = () => lipa.settings.set('sites', sites.value.split(/[\n,;]+/).map((l) => l.trim()).filter(Boolean).join(', '));
+</script>
+</body>
+</html>

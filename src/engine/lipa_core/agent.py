@@ -37,7 +37,7 @@ from .web import Web
 SORRY = "Sorry, I couldn't do that."
 PAGES = ("widget.html", "settings.html", "preview.json", "icon.svg", "tab.html")  # An agent's own files the app may show, in its ui/ folder
 FINAL = ("handle", "do", "claim")
-TEXT_MAX = 1000  # Longest text a setting may hold, one line: a city, or a list (Focused's sites)
+TEXT_MAX = 4000  # Longest text a setting may hold, one line: a city, a list (Focused's sites), what is scheduled
 
 
 def fits(spec: "tuple[str, ...] | str", value) -> bool:
@@ -212,6 +212,15 @@ class Host(Protocol):
     async def write(self, prompt: str, longest: int = 200) -> str:
         """Text from the brain chosen in Settings, run on this computer, at most longest letters. "" when it is Simple rules
         (no model), or the model fails: the agent then does without."""
+
+    def say(self, text: str) -> None:
+        """Says it now, unasked (a reminder): in the call that is open, or else on the app's own speaker. Only lipa desk's
+        system agents are heard. Safe from watch()'s thread."""
+
+    def run(self, text: str, otherwise: str = "") -> None:
+        """Does it now, as if you said it ("play Payal"): the other agents hear it, and what the one that does it says is
+        spoken. When none of them does it, otherwise is said instead. Only lipa desk's system agents may. Safe from watch()'s
+        thread."""
 
 
 class Store(Protocol):

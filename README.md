@@ -1,35 +1,9 @@
 # lipa desk
 
-**Turn your computer into your voice AI agent.** Free, open source and private, for Mac, Windows and Linux.
-
-<p align="center">
-  <a href="https://lipalive.github.io/lipa-desk/"><b>🌐 Project page</b></a> &nbsp;·&nbsp;
-  <a href="#install"><b>⬇ Download</b></a> &nbsp;·&nbsp;
-  <a href="#an-agent"><b>🧩 Build your own agent</b></a>
-</p>
+lipa desk is a free, open-source voice agent for your computer (Mac, Windows and Linux).
 
 *Talk to it, and it does everyday things itself, like playing a song, telling a story, writing a tweet, applying for a job
 or telling the time or date.* It runs with small models on your own machine.
-
-## Say it and it's done.
-
-| You say | lipa desk |
-|---|---|
-| "Can you play Die With A Smile song for me?" | Playing Die With A Smile song, on YouTube |
-| "Volume up." | Louder |
-| "What time is it?" | It's 11:50 PM |
-| "Can you write a tweet about Friday evening?" | Writes a short post and opens X; you check it and press Post |
-| "Can you apply for a job?" | Opens LinkedIn Jobs, searched and filtered; you apply |
-| "Schedule a task for tomorrow at noon." | Scheduled |
-
-<p align="center">
-  <a href="https://lipalive.github.io/lipa-desk/"><img src="docs/assets/agents.png" alt="The agents in Settings: YouTube, Stay focused, Weather, Write a post on X" width="46%"></a>
-  &nbsp;
-  <a href="https://lipalive.github.io/lipa-desk/"><img src="docs/assets/listening.png" alt="Listening: say Lipa off or tap when done" width="46%"></a>
-</p>
-
-> **Your agents framework, open source: extend, contribute, share.** Every skill is an agent. Add one, switch one off, or
-> write your own. 👉 [How to add your own agent](#an-agent)
 
 ## Why a desktop agent
 
@@ -52,9 +26,13 @@ you ask ("play lo-fi jazz", "what time is it?").
 you speak -> speech to text (here) -> an agent here does it (YouTube, Clock, yours...) -> text to speech (here) -> you hear it
 ```
 
+**Connected to lipa.live:** connect your lipa page, and anything no agent here knows goes to your lipa agent; you hear its
+answer, spoken here.
+
 ## Agents
 
-- **System agents** come with lipa desk and are always on: [Clock](src/agents/system/clock/README.md) ("What time is it?").
+- **System agents** come with lipa desk and are always on: [Clock](src/agents/system/clock/README.md) ("What time is it?") and
+  [Schedule](src/agents/system/schedule/README.md) ("Remind me to call mom at 6 pm", "In 20 minutes, play Payal").
 - **User agents** add the skills you choose:
   - [YouTube](src/agents/user/youtube/README.md): "Play lo-fi jazz", "Pause"
   - [Focused](src/agents/user/focused/README.md): stops reels after ten, and long stays on addictive sites (Mac first)
@@ -76,6 +54,9 @@ Each agent runs in its own process, reaches only the sites it lists, and can't t
 reaches everyone: build one to answer only plain, whole questions, so a song's words never set it off. Guardrails: only
 agents lipa desk ships can be system agents (no agent can make itself one), and like every agent they run in their own
 process and reach only the sites they list.
+
+Open source under the [GPL-3.0](LICENSE). Free to use with any lipa page. "lipa" and "lipa.live" are trademarks: see
+[TRADEMARKS.md](TRADEMARKS.md).
 
 ## Install
 
@@ -141,7 +122,7 @@ back to waiting. The menu bar shows a dot while it listens, and Stop listening t
 src/
   engine/lipa_speech/   the voice engine (Python): ears (speech to text), mouth (text to speech), brain, the app's screen
   engine/lipa_core/     the agent contract every agent builds on
-  agents/system/        system agents, always on (clock)
+  agents/system/        system agents, always on (clock, schedule)
   agents/user/          user agents, the skills you choose (focused, linkedin_jobs, weather, x_post, youtube): add yours here
   app/                  the desktop shell (Tauri): window, tray, player window; starts the engine
 models/                 where each model comes from (models.json); no model files are kept here
@@ -250,7 +231,3 @@ faster-whisper (MIT), llama.cpp / llama-cpp-python (MIT), Qwen2.5 0.5B (Apache-2
 and Tauri (MIT/Apache-2.0). Kokoro's pronunciation uses espeak-ng
 (GPL-3.0), which the installers include; its source is at https://github.com/espeak-ng/espeak-ng. Every bundled library's
 licence ships inside the installer (THIRD-PARTY-NOTICES.txt).
-
-<p align="center">
-  <a href="https://lipalive.github.io/lipa-desk/"><img src="docs/assets/banner.png" alt="lipa desk: turn your computer, your voice AI agent" width="100%"></a>
-</p>

@@ -247,7 +247,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             self.fail("the agent outlived lipa desk")
 
     def test_every_agent_in_the_folder_is_found_system_first(self):
-        self.assertEqual([m for _, m in crew.found(AGENTS)], ["agents.system.clock", "agents.user.focused", "agents.user.linkedin_jobs", "agents.user.weather", "agents.user.x_post", "agents.user.youtube"])
+        self.assertEqual([m for _, m in crew.found(AGENTS)], ["agents.system.clock", "agents.system.schedule", "agents.user.focused", "agents.user.linkedin_jobs", "agents.user.weather", "agents.user.x_post", "agents.user.youtube"])
 
     def test_only_lipa_desks_own_system_agents_are_system_agents(self):
         youtube = (AGENTS / "user" / "youtube" / "SKILL.md").read_text()
@@ -363,6 +363,92 @@ class WatchTests(unittest.IsolatedAsyncioTestCase):
             r.writer = writer
             self.assertEqual(await r.do(Action("story", "a cat")), "wrote: Once upon a")  # Cut to the longest asked
             self.assertEqual(asked, [("a cat", 12)])
+
+BELL_SKILL = """---
+name: bell
+version: 1.0.0
+title: Bell
+kind: {kind}
+---
+
+# Bell
+
+## Tools
+
+- `ring()`: says Ding, unasked
+- `pass_on(target: text)`: has lipa desk do it, as if you said it
+"""
+BELL = """from pathlib import Path
+from lipa_core import Agent
+
+class Bell(Agent):
+    SKILL = Path(__file__).with_name("SKILL.md")
+
+    @classmethod
+    def start(cls, host):
+        agent = cls(http=host.http, settings=host.store)
+        agent.host = host
+        return agent
+
+    async def ring(self):
+        self.host.say("Ding.")
+        return ""
+
+    async def pass_on(self, target):
+        self.host.run(target, otherwise="Nobody could.")
+        return ""
+"""
+
+
+class UnaskedTests(unittest.IsolatedAsyncioTestCase):
+    """A system agent may speak unasked (host.say) and have lipa desk do a sentence (host.run): the schedule's reminders."""
+
+    async def notes(self, client, count):
+        for _ in range(100):
+            notes = (await (await client.get("/lipa-speech/settings")).json())["notes"]
+            if len(notes) >= count:
+                return [n["text"] for n in notes]
+            await asyncio.sleep(0.05)
+        return [n["text"] for n in notes]
+
+    async def bell(self, kind):
+        import sys
+        from aiohttp.test_utils import TestClient, TestServer
+        from datetime import datetime
+        from lipa_speech.server import make_app
+        from test_speech import FakeEar, FakeMouth
+        d = tempfile.mkdtemp()
+        (Path(d) / "bells" / "bell").mkdir(parents=True)
+        (Path(d) / "bells" / "__init__.py").write_text("")
+        (Path(d) / "bells" / "bell" / "SKILL.md").write_text(BELL_SKILL.format(kind=kind))
+        (Path(d) / "bells" / "bell" / "__init__.py").write_text(BELL)
+        sys.path.insert(0, d)
+        self.addCleanup(sys.path.remove, d)
+        settings = Settings()
+        bell = crew.Remote(Path(d) / "bells" / "bell", "bells.bell", settings)
+        clock = Clock(now=lambda: datetime(2026, 12, 12, 15, 5), settings=settings)
+        client = TestClient(TestServer(make_app(FakeEar(), FakeMouth(), settings, agents=[bell, clock])))
+        await client.start_server()
+        self.addAsyncCleanup(client.close)
+        await asyncio.wait_for(bell.ready.wait(), 30)
+        return client, f"http://{client.host}:{client.port}"
+
+    async def test_with_no_call_open_the_app_page_picks_it_up(self):
+        client, origin = await self.bell("system")
+        do = lambda tool, target="": client.post("/lipa-speech/agents/bell/do", json={"tool": tool, "target": target}, headers={"Origin": origin})
+        await do("ring")
+        self.assertEqual(await self.notes(client, 1), ["Ding."])
+        await do("pass_on", "what time is it")  # Done by the clock, as if you said it
+        self.assertEqual(await self.notes(client, 2), ["Ding.", "It's 3:05 PM."])
+        await do("pass_on", "fly me to the moon")  # Nobody does it
+        self.assertEqual(await self.notes(client, 3), ["Ding.", "It's 3:05 PM.", "Nobody could."])
+
+    async def test_a_user_agent_is_never_heard_unasked(self):
+        client, origin = await self.bell("user")
+        await client.post("/lipa-speech/agents/bell/do", json={"tool": "ring"}, headers={"Origin": origin})
+        await client.post("/lipa-speech/agents/bell/do", json={"tool": "pass_on", "target": "what time is it"}, headers={"Origin": origin})
+        self.assertEqual(await self.notes(client, 1), [])
+
 
 if __name__ == "__main__":
     unittest.main()

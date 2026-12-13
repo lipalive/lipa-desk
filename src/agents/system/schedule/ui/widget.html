@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- The schedule's card. On lipa desk's main screen: the next one, and "3 more", which opens its Preview. In its Preview
+     (Settings › Agents): everything scheduled. Each with ✕ to cancel it; blank when nothing is scheduled. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/lipa-speech/kit/lipa.css">
+<style>
+  .task { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+  .task + .task { border-top: 1px solid var(--line); }
+  .task div { flex: 1; min-width: 0; }
+  .task b { display: block; font-size: 14px; }
+  .task button { padding: 6px 10px; font-size: 13px; }
+  .more { display: block; margin-top: 4px; padding: 0; background: none; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="card" id="tasks" hidden></div>
+<script src="/lipa-speech/kit/lipa.js"></script>
+<script>
+  const box = document.getElementById('tasks');
+  lipa.status((s) => {
+    const tasks = s.tasks || [];
+    box.hidden = !tasks.length;  // Nothing scheduled: blank
+    const shown = lipa.place === 'preview' ? tasks : tasks.slice(0, 1);  // The main screen: only the next one
+    box.replaceChildren(...shown.map((t) => {
+      const row = document.createElement('div'), text = document.createElement('div'), b = document.createElement('b'),
+            small = document.createElement('small'), x = document.createElement('button');
+      row.className = 'task';
+      b.textContent = t.what === "it's time" ? 'A reminder' : t.kind === 'remind' ? `Reminder: ${t.what}` : `T: ${t.what}`;  // T: a task, done then
+      small.className = 'muted'; small.textContent = t.when[0].toUpperCase() + t.when.slice(1);
+      x.textContent = '✕'; x.title = 'Cancel'; x.setAttribute('aria-label', 'Cancel'); x.onclick = () => lipa.do('cancel', `#${t.id}`);
+      text.append(b, small); row.append(text, x);
+      return row;
+    }));
+    if (tasks.length > shown.length) {
+      const more = document.createElement('button');
+      more.className = 'more'; more.textContent = `${tasks.length - shown.length} more`; more.onclick = () => lipa.open('preview');
+      box.append(more);
+    }
+  });
+</script>
+</body>
+</html>

@@ -23,11 +23,12 @@ from lipa_core.agent import PAGES, TEXT_MAX, default_of, fits, spec_of, wire_of
 CAN_WAIT = 1.0     # Seconds an agent has to answer "can you?" before it counts as no
 DO_WAIT = 30.0     # And to do it (a web page may be slow)
 WRITE_LONGEST = 1000  # The most an agent may ask a write for
+SAY_LONGEST = 400  # The most a system agent may say, or run, unasked
 RESTARTS = (1, 2, 5, 10, 30, 60)  # Seconds before starting a crashed agent again, longer each time it crashes
 APP_LINES = ("LIPA_PLAYER ",)  # What an agent may tell the desktop app
 ANSWER_WAIT = 30  # Seconds to answer "which one?" before the question is dropped
 ORDINALS = {"first": 0, "one": 0, "1": 0, "second": 1, "two": 1, "2": 1, "third": 2, "three": 2, "3": 2}
-SYSTEM = ("clock",)  # The system agents lipa desk ships: always on, first in a tie. No other agent can be one
+SYSTEM = ("clock", "schedule")  # The system agents lipa desk ships: always on, first in a tie. No other agent can be one
 
 
 class Local:
@@ -84,6 +85,8 @@ class Remote:
         self.next_id, self.crashes, self.stopping = 0, 0, False
         self.ready = asyncio.Event()
         self.writer = None  # async (prompt, longest) -> str: the brain chosen in Settings (server.make_app sets it)
+        self.speak = None   # async (text): says it unasked, in the open call or on the app's speaker (server.make_app sets it)
+        self.run = None     # async (agent, text, otherwise): does it as if you said it, and says what was done
 
     def page(self, name: str) -> "Path | None":
         path = self.folder / "ui" / name
@@ -154,6 +157,12 @@ class Remote:
             self.tell_app(m["line"])
         elif kind == "write" and isinstance(m.get("prompt"), str):
             asyncio.create_task(self.writing(m))
+        elif kind in ("say", "run") and self.skills.kind == "system" and isinstance(m.get("text"), str) and m["text"].strip():
+            text, otherwise = m["text"].strip()[:SAY_LONGEST], str(m.get("otherwise") or "").strip()[:SAY_LONGEST]
+            if kind == "say" and self.speak:  # Only lipa desk's own (system) agents may speak or act unasked
+                asyncio.create_task(self.speak(text))
+            elif kind == "run" and self.run:
+                asyncio.create_task(self.run(self, text, otherwise))
         elif kind in ("claim", "said"):
             future = self.waiting.pop(m.get("id"), None)
             if future and not future.done():

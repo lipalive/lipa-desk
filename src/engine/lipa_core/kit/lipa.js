@@ -5,7 +5,9 @@
 //   lipa.do(tool, target, style) asks its agent to do one of its tools, checked against its SKILL.md like a voice command
 //   lipa.settings.get(key)       one of its settings; lipa.settings.on(fn) for all of them, now and on every change
 //   lipa.settings.set(key, v)    changes one; the app checks it against the agent's SETTINGS and keeps it
-//   lipa.preview                 true in Settings › Agents › Preview, where do() and set() change nothing
+//   lipa.open(view)              shows its own page in Settings › Agents: 'preview' (the default) or 'settings'
+//   lipa.preview                 true for Preview's sample states (preview.json), where do() and set() change nothing
+//   lipa.place                   'card' on the Talk screen; 'preview' in Settings › Agents › Preview (room to show more)
 (() => {
   let state = { status: {}, settings: {}, preview: false };
   const on = { status: [], settings: [] };
@@ -15,6 +17,7 @@
     if (e.source !== parent || !e.data || e.data.lipa !== 1 || e.data.type !== 'state') return;
     state = e.data;
     lipa.preview = !!state.preview;
+    lipa.place = state.place === 'preview' ? 'preview' : 'card';
     document.documentElement.classList.toggle('lipa-preview', lipa.preview);
     on.status.forEach((fn) => fn(state.status || {}));
     on.settings.forEach((fn) => fn(state.settings || {}));
@@ -22,8 +25,10 @@
 
   const lipa = window.lipa = {
     preview: false,
+    place: 'card',
     status(fn) { on.status.push(fn); fn(state.status || {}); },
     do(tool, target = '', style = '') { send({ type: 'do', tool, target, style }); },
+    open(view = 'preview') { send({ type: 'open', view }); },
     settings: {
       get: (key) => (state.settings || {})[key],
       on(fn) { on.settings.push(fn); fn(state.settings || {}); },

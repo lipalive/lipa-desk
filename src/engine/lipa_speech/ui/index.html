@@ -315,6 +315,30 @@ function showParts(p) {
   if (html !== partsShown) $('parts').innerHTML = partsShown = html;
 }
 
+// What a system agent says unasked (a reminder) while no call is open: shown and spoken here, once, even after a reload
+let noted = Number(localStorage.getItem('lipaNoted') || 0), noting = Promise.resolve();
+function sayNotes(notes) {
+  const fresh = notes.filter(n => n.at > noted);
+  if (!fresh.length) return;
+  noted = Math.max(...fresh.map(n => n.at));
+  localStorage.setItem('lipaNoted', String(noted));
+  fresh.forEach(n => { noting = noting.then(() => sayNote(n.text)); });  // One after another, never over each other
+}
+async function sayNote(text) {
+  const box = $('lines'), d = document.createElement('div');
+  box.innerHTML = ''; d.className = 'line'; d.textContent = text; box.append(d);
+  try {
+    const res = await fetch('/lipa-speech/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const src = ctx.createBufferSource();
+    src.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+    src.connect(ctx.destination);
+    await new Promise(done => { src.onended = done; src.start(); setTimeout(done, (src.buffer.duration + 1) * 1000); });
+    ctx.close();
+  } catch { /* Shown, if it couldn't be spoken */ }
+}
+
 async function look() {
   try {
     current = await (await fetch('/lipa-speech/settings')).json();
@@ -326,6 +350,8 @@ async function look() {
   if (!filled) {
     filled = true;
     $('loginRow').hidden = !s.in_app;  // Only in the desktop app
+    const was = JSON.parse(sessionStorage.getItem('lipaAgent') || 'null');  // The agent page open before a reload
+    if (was && (s.agents || []).some(a => a.name === was.name)) openAgent(was.name, was.view);
   }
   if (!document.activeElement?.dataset?.save) {  // Also changed by voice
     $('voice').value = s.voice; $('atLogin').value = s.start_at_login === 'manual' ? 'manual' : 'tray';  // Default: on system start
@@ -340,6 +366,7 @@ async function look() {
   $('connected').hidden = !s.slug;
   $('agentName').textContent = who(s);
   if (talks !== null && s.talks > talks) window.lipaTalk();  // Also when this screen is open in a browser, not the app
+  sayNotes(s.notes || []);
   talks = s.talks;
   $('wakeRow').hidden = s.listen !== 'wake';
   document.querySelectorAll('.wakeName').forEach(e => { e.textContent = name(); });
@@ -536,9 +563,10 @@ function openAgent(name, which) {
   showView(which);
   showAgents(current.agents);
 }
-function closeAgent() { opened = null; $('agentsCard').hidden = false; $('agentPage').hidden = true; }
+function closeAgent() { opened = null; $('agentsCard').hidden = false; $('agentPage').hidden = true; sessionStorage.removeItem('lipaAgent'); }
 function showView(which) {
   view = which;
+  sessionStorage.setItem('lipaAgent', JSON.stringify({ name: opened, view: which }));  // Reopened after a reload
   document.querySelectorAll('.views button').forEach(b => b.classList.toggle('on', b.dataset.view === which));
   document.querySelectorAll('#agentPage > [data-view]').forEach(el => { el.hidden = el.dataset.view !== which; });
   const a = current.agents.find(x => x.name === opened);
@@ -547,14 +575,19 @@ function showView(which) {
   if (which === 'settings' && a.settings_page) frameIn($('agentSettings'), a, 'settings.html');
   if (which === 'preview' && a.widget) showPreview(a);
 }
-async function showPreview(a) {  // Its widget with each sample state in its preview.json
+async function showPreview(a) {  // Its widget with each sample state in its preview.json; without samples, live
   let samples = {};
   try { samples = await (await fetch(`/lipa-speech/agents/${encodeURIComponent(a.name)}/preview.json`)).json(); } catch {}
   const names = Object.keys(samples);
-  if (!names.length) samples = { Now: a.status }, names.push('Now');
+  if (!names.length) {  // As it is now, kept up to date, its buttons working (the schedule's ✕)
+    $('states').innerHTML = '';
+    send(frameIn($('agentPreview'), a, 'widget.html', undefined, 'preview'));
+    $('previewHint').textContent = 'Its card, as it is now: all of it, its buttons working.';
+    return;
+  }
   const pick = (name) => {
     $('states').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.textContent === name));
-    const frame = frameIn($('agentPreview'), a, 'widget.html', samples[name]);
+    const frame = frameIn($('agentPreview'), a, 'widget.html', samples[name], 'preview');
     $('previewHint').textContent = samples[name].visible === false
       ? 'Hidden on the Talk screen in this state.' : 'Its card on the Talk screen. Buttons do nothing here.';
     send(frame);
@@ -566,8 +599,8 @@ async function showPreview(a) {  // Its widget with each sample state in its pre
 
 // --- Agents' own pages (widget.html, settings.html): sandboxed frames that can't go online or read this page; they talk to
 // it only by messages (lipa_core/kit/lipa.js): status and settings go in, their tools and setting changes come out ---
-const frames = new Map();  // frame -> {agent, page, sample}: sample set in Preview, where nothing they ask is done
-function frameIn(box, a, page, sample) {
+const frames = new Map();  // frame -> {agent, page, sample, place}: sample set in Preview, where nothing they ask is done
+function frameIn(box, a, page, sample, place = 'card') {
   let frame = box.querySelector('iframe');
   const src = `/lipa-speech/agents/${encodeURIComponent(a.name)}/${page}`;
   if (!frame || frames.get(frame)?.agent !== a.name) {
@@ -579,13 +612,13 @@ function frameIn(box, a, page, sample) {
     frame.src = src;
     box.appendChild(frame);
   }
-  frames.set(frame, { agent: a.name, page, sample });
+  frames.set(frame, { agent: a.name, page, sample, place });
   return frame;
 }
 function send(frame) {  // What it may know: its agent's status (or the sample) and settings
   const f = frames.get(frame), a = current?.agents?.find(x => x.name === f?.agent);
   if (!f || !a || !frame.contentWindow) return;
-  frame.contentWindow.postMessage({ lipa: 1, type: 'state', status: f.sample || a.status, settings: a.settings, preview: !!f.sample }, '*');
+  frame.contentWindow.postMessage({ lipa: 1, type: 'state', status: f.sample || a.status, settings: a.settings, preview: !!f.sample, place: f.place }, '*');
 }
 window.addEventListener('message', async (e) => {
   const frame = [...frames.keys()].find(fr => fr.contentWindow === e.source), m = e.data;
@@ -598,6 +631,11 @@ window.addEventListener('message', async (e) => {
     said.className = 'msg ' + (ok ? 'ok' : 'bad'); said.textContent = text; setTimeout(() => { said.textContent = ''; }, 1500);
   };
   if (f.sample) return tell(true, m.type === 'do' ? `In the preview: ${m.tool}(${m.target || ''})` : 'Changes nothing in the preview');
+  if (m.type === 'open') {  // Its card asks for its own page: Settings › Agents › it, at its Preview or Settings
+    document.querySelector('.tabs [data-tab="settings"]')?.click();
+    openAgent(f.agent, m.view === 'settings' ? 'settings' : 'preview');
+    return $('agentPage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   const post = (path, body) => fetch(`/lipa-speech/agents/${name}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   let res;
   if (m.type === 'do') res = await post('do', { tool: String(m.tool || ''), target: String(m.target || ''), style: String(m.style || '') });
@@ -638,8 +676,10 @@ document.querySelectorAll('.tabs button').forEach(b => {
   b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
     document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== b.dataset.tab; });
+    sessionStorage.setItem('lipaTab', b.dataset.tab);  // A reload (⌘R) stays where you were; a new start opens on Talk
   };
 });
+document.querySelector(`.tabs [data-tab="${sessionStorage.getItem('lipaTab')}"]`)?.click();
 
 // --- Settings save as soon as they change ---
 document.querySelectorAll('[data-save]').forEach(el => {

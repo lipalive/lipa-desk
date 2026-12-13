@@ -5,6 +5,7 @@ from pathlib import Path
 
 from agents.user.weather import Weather
 from lipa_core import Action, Memory
+from lipa_core.agent import TEXT_MAX
 
 AGENTS = Path(__file__).parent.parent / "src" / "agents" / "user"
 
@@ -68,7 +69,7 @@ class WeatherTests(unittest.TestCase):
         w = Weather(settings=Memory())
         w.set_setting("city", "São Paulo")
         self.assertEqual(w.setting("city"), "São Paulo")
-        for bad in ["x" * 1001, "Pune\nrm -rf"]:
+        for bad in ["x" * (TEXT_MAX + 1), "Pune\nrm -rf"]:
             with self.assertRaises(ValueError):
                 w.set_setting("city", bad)
         with self.assertRaises(ValueError):

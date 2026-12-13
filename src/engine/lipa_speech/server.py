@@ -27,6 +27,7 @@ from importlib import metadata, resources
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import aiohttp
@@ -76,6 +77,7 @@ HTTP = web.AppKey("http", aiohttp.ClientSession)
 PAIR_WAIT = 60  # Seconds you have to answer "Pair with ...?" in the app
 PASS_HEADERS = ("Content-Type", "Cache-Control", "Location", "ETag", "Last-Modified")
 HOME = "_"  # /ws/_ : the call from the app's home screen
+NOTE_KEPT = 120  # Seconds what a system agent said unasked waits for the app's page, with no call open
 NO_PAGE_HELLO = "Hi! What can I do for you?"
 OPENS = {"lipa": "https://lipa.live/?utm_source=desktop-app&utm_medium=app&utm_campaign=build-your-agent",
          "source": "https://github.com/lipalive/lipa-desk"}  # What the app's links open in the browser
@@ -131,9 +133,31 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         brain = brains.get(settings.brain)
         return await brain.write(prompt, longest) if brain is not None and hasattr(brain, "write") else ""
 
+    calls: set = set()  # The calls open now: what a system agent says unasked (a reminder) is spoken in one of them
+    notes: list = []    # Or, with none open, picked up by the app's page (look()), which speaks it
+
+    async def speak(text: str) -> None:
+        """A system agent's words, unasked (host.say): in the open call, or else on the app's speaker."""
+        live = [c for c in calls if not c.ws.closed]
+        print(f"lipa-speech: said unasked: {text!r}", flush=True)
+        if live:
+            await live[-1].tell(text)
+            return
+        at = int(time.time() * 1000)
+        notes[:] = [n for n in notes if at - n["at"] < NOTE_KEPT * 1000] + [{"at": max([at] + [n["at"] + 1 for n in notes]), "text": text}]
+
+    async def run(agent, text: str, otherwise: str) -> None:
+        """A system agent's sentence, done as if you said it (host.run): the other agents hear it; what the one that does
+        it says is spoken; otherwise, when none does."""
+        others = [a for a in agents if a is not agent]
+        said, by = await crew.route(f"Lipa, {text}", others, brains.get(settings.brain, brains.get("rules")))
+        print(f"lipa-speech: {agent.skills.name} ran {text!r} -> {by or 'nobody'}", flush=True)
+        if said or otherwise:
+            await speak(said or otherwise)
+
     for a in agents:
         if isinstance(a, crew.Remote):
-            a.writer = write
+            a.writer, a.speak, a.run = write, speak, run
     choices = crew.Choices(settings.picks, save=lambda: settings.save(settings_path) if settings_path else None)
     greetings: dict[str, str] = {}
     loading = loading or Loading(ready=True)
@@ -292,7 +316,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
                 "start_at_login": settings.start_at_login, "listen": settings.listen,
                 "wake_word": settings.wake_word,
                 "ready": loading.ready, "step": loading.step, "first_time": loading.first_time, "version": VERSION,
-                "parts": parts()}
+                "parts": parts(), "notes": notes}
 
     async def get_settings(request: web.Request):
         return web.json_response(described())
@@ -444,7 +468,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
             if slug == HOME:  # The app's own Tap to talk: the saved page's agent, or YouTube only while none is set
                 slug = settings.slug
                 if not slug:
-                    await Call(ws, ear, mouth, NoAgent(), NO_PAGE_HELLO, settings.voice, routed, wake).run()
+                    await talking(Call(ws, ear, mouth, NoAgent(), NO_PAGE_HELLO, settings.voice, routed, wake))
                     return ws
             await page_call(ws, request, slug, wake)
         finally:
@@ -460,7 +484,14 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
             async with request.app[HTTP].get(f"{site}/{slug}") as r:
                 greetings[site, slug] = greeting_of(await r.text())
         brain = brain_for(slug) if brain_for else LipaChat(site, slug, request.app[HTTP], pairing.headers())
-        await Call(ws, ear, mouth, brain, greetings[site, slug], settings.voice, routed, wake).run()
+        await talking(Call(ws, ear, mouth, brain, greetings[site, slug], settings.voice, routed, wake))
+
+    async def talking(c: Call) -> None:
+        calls.add(c)
+        try:
+            await c.run()
+        finally:
+            calls.discard(c)
 
     async def passthrough(request: web.Request):
         site = settings.site

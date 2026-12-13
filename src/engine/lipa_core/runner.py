@@ -45,6 +45,12 @@ class Host:
     def tell_app(self, line: str) -> None:
         self.send({"type": "app", "line": line})
 
+    def say(self, text: str) -> None:
+        self.send({"type": "say", "text": text})
+
+    def run(self, text: str, otherwise: str = "") -> None:
+        self.send({"type": "run", "text": text, "otherwise": otherwise})
+
     async def write(self, prompt: str, longest: int = 200) -> str:
         """Text from the brain chosen in Settings, on this computer; "" when it is Simple rules, or it takes too long."""
         self.next_id += 1
@@ -97,9 +103,12 @@ async def serve(module: str, out) -> None:
     loop = asyncio.get_running_loop()
     inbox: asyncio.Queue = asyncio.Queue()
 
+    sending = threading.Lock()  # watch() runs in a thread of its own and may send too (a setting it changed, a reminder)
+
     def send(message: dict) -> None:
-        out.write(protocol.line(message))
-        out.flush()
+        with sending:
+            out.write(protocol.line(message))
+            out.flush()
 
     def reading():  # A thread: works the same on Windows, macOS and Linux
         for text in sys.stdin:

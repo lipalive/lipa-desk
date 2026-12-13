@@ -520,6 +520,23 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(said, [["Yes?"]])
         self.assertEqual([m["content"] for m in sent if m.get("type") == "status"], ["awake", "asleep"])
 
+    async def test_a_reminder_is_said_in_the_open_call_once_its_answer_is_done_asleep_or_not(self):
+        from lipa_speech.talk.call import Call
+        said = []
+
+        class Socket:
+            closed = False
+
+            async def send_json(self, m):
+                pass
+
+        call = Call(Socket(), FakeEar(), FakeMouth(), self.brain, "Hi", wake="Lipa")  # Waiting for "Lipa"
+        call.say_all = lambda texts: asyncio.sleep(0.05, said.append(texts))
+        call.answering = asyncio.create_task(call.say_all(["The answer."]))
+        await call.tell("Reminder: call mom.")
+        await call.answering
+        self.assertEqual(said, [["The answer."], ["Reminder: call mom."]])
+
     def test_the_wake_word_is_yours_to_name(self):
         s = Settings()
         self.assertEqual((s.listen, s.wake_word), ("tap", "Lipa"))

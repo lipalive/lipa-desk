@@ -192,6 +192,12 @@ class Call:
                 self.history.append({"role": "assistant", "text": "".join(said).strip()})
             await self.send({"type": "transcript_end"})
 
+    async def tell(self, text: str) -> None:
+        """What a system agent says unasked (a reminder): once the answer being spoken is done, awake or not."""
+        if self.answering and not self.answering.done():
+            await asyncio.wait({self.answering})
+        self.answering = asyncio.create_task(self.say_all([text]))
+
     async def say_all(self, parts: "list[str]") -> None:
         for part in parts:
             await self.say(part)

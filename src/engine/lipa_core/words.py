@@ -2,7 +2,7 @@
 business. For every brain and every agent."""
 import re
 
-POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+lipa\b[,!]?\s*)?(?:(?:ok|okay|alright|all right|now|so|hey)\b[,!]?\s+)?"
+POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+lipa\b[,.!]?\s*)?(?:(?:ok|okay|alright|all right|now|so|hey|well)\b[,.!]?\s+)*"
                     r"(?:(?:please|can you|could you|would you|will you|would you mind|"
                     r"i want to|i'd like to|i would like to|let's|lets)\s+)*", re.I)
 

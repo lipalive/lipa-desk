@@ -40,6 +40,9 @@ class Schedule(Agent):
     # The tools, as SKILL.md lists them
 
     async def remind(self, target: str, style: str) -> str:
+        if not style.strip():  # "Set a reminder": what, and when?
+            about = f" to {target}" if target.strip() else " to call mom"
+            return f"When? Say it with the time, like: remind me{about} at 6 pm, or in 20 minutes."
         return self.add("remind", target, style)
 
     async def later(self, target: str, style: str) -> str:

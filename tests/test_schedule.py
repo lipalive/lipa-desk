@@ -308,5 +308,22 @@ class AwakeTests(unittest.TestCase):
         self.assertEqual(len(started), 1)
 
 
+class AsksWhenTests(unittest.TestCase):
+    """ "Set a reminder" with no time: it asks for one, instead of nothing happening."""
+
+    def test_no_time_asks_for_one(self):
+        from agents.system.schedule.rules import understand
+        self.assertEqual(understand("Set a reminder."), Action("remind", "", ""))
+        self.assertEqual(understand("Lipa, set a reminder please"), Action("remind", "", ""))
+        self.assertEqual(understand("Remind me to call mom"), Action("remind", "call mom", ""))
+        self.assertIsNone(understand("Reminders are useful"))
+
+    def test_the_answer_says_how(self):
+        import asyncio
+        from agents.system.schedule.tools import Schedule
+        said = asyncio.run(Schedule.remind(object.__new__(Schedule), "call mom", ""))
+        self.assertEqual(said, "When? Say it with the time, like: remind me to call mom at 6 pm, or in 20 minutes.")
+
+
 if __name__ == "__main__":
     unittest.main()

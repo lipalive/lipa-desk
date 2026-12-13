@@ -1,6 +1,6 @@
 ---
 name: schedule
-version: 2.1.0
+version: 2.1.1
 title: Schedule Reminders or Tasks
 icon: ⏰
 kind: system
@@ -42,6 +42,8 @@ Checked by the tests against its Simple rules.
 - "At 6 P.M. remind me to call mom" → remind(call mom, at 6 pm)
 - "Remind me in 10 minutes" → remind(it's time, in 10 minutes)
 - "Set a timer for 5 minutes" → remind(it's time, in 5 minutes)
+- "Set reminder in 10 minutes to drink water" → remind(drink water, in 10 minutes)
+- "Set up a reminder for 6 pm to call mom" → remind(call mom, 6 pm)
 - "In 20 minutes play Payal by Yo Yo Honey Singh" → later(play Payal by Yo Yo Honey Singh, in 20 minutes)
 - "Play Payal by Yo Yo Honey Singh at 6 pm" → later(Play Payal by Yo Yo Honey Singh, at 6 pm)
 - "Tomorrow at 9 am pause focus for an hour" → later(pause focus for an hour, tomorrow at 9 am)
@@ -63,7 +65,6 @@ Checked by the tests against its Simple rules.
 - "Cancel my reminders" → cancel(all)
 - "Cancel the next reminder" → cancel(next)
 - "Cancel the reminder to call mom" → cancel(call mom)
-- "Remind me to call mom" → none
 - "What's the weather at 6 pm?" → none
 - "Play the song tomorrow" → none
 - "Play In Da Club" → none

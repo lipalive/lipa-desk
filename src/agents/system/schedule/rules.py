@@ -30,7 +30,7 @@ REPEAT = rf"(?:{EVERY_UNIT}|(?:(?:{CLOCK})\s+)?(?:{EVERY_DAY}|{EVERY_MONTH})(?:\
 WHEN = rf"(?:{REPEAT}|{IN}|(?:{DAY}\s+)?(?:{CLOCK})(?:\s+{DAY})?|{DAY})"
 FIRST = re.compile(rf"^(?P<when>{WHEN})\s*,?\s+(?P<what>.+)$", re.I)   # "At 6 pm, play Payal"
 LAST = re.compile(rf"^(?P<what>.+?)\s*,?\s+(?P<when>{WHEN})$", re.I)   # "Play Payal at 6 pm"
-REMIND = re.compile(r"^(?:remind\s+me|set\s+(?:a|an)\s+reminder|add\s+(?:a|an)\s+reminder|create\s+(?:a|an)\s+reminder|"
+REMIND = re.compile(r"^(?:remind\s+me|(?:(?:set|add|create|make|put|schedule)(?:\s+up)?\s+(?:(?:me\s+)?an?\s+|my\s+)?|new\s+|an?\s+)?reminder|"
                     r"(?:don't|do\s+not)\s+let\s+me\s+forget)\b\s*(?:(?:to|about|that|for)\s+)?", re.I)
 TIMER = re.compile(rf"^(?:set\s+)?(?:a\s+)?timer\s+(?:for\s+)?({NUMBER}\s+{UNIT})$", re.I)
 TO = re.compile(r"^(?:to|about|that)\s+", re.I)
@@ -93,12 +93,14 @@ def understand(text: str) -> "Action | None":
     return None
 
 
-def remind(rest: str) -> "Action | None":
-    """ "to call mom at 6 pm", "at 6 pm to call mom", "in 10 minutes" (nothing named)."""
+def remind(rest: str) -> Action:
+    """ "to call mom at 6 pm", "at 6 pm to call mom", "in 10 minutes" (nothing named); without a time ("Set a reminder",
+    "Remind me to call mom") style is "": the schedule asks for one."""
+    rest = re.sub(r"[\s,]*\bplease$", "", rest.strip(), flags=re.I)  # "Set a reminder please"
     if re.fullmatch(WHEN, rest.strip(), re.I):
         return Action("remind", SOON, when_of(rest))
     found = split(rest.strip())
-    return Action("remind", *found) if found else None
+    return Action("remind", *found) if found else Action("remind", rest.strip(" ,"), "")
 
 
 # When it is due, from now

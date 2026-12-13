@@ -26,6 +26,8 @@ agent -> lipa desk
   {"type": "say", "text": "Reminder: call mom."}                 say it now, unasked (system agents only)
   {"type": "run", "text": "play Payal", "otherwise": "..."}      do it now as if you said it, and say what was done; when no
                                                                 agent does it, say otherwise (system agents only)
+  {"type": "awake", "until": 1797500700.0}                       keep the computer from sleeping by itself until then; 0:
+                                                                let it (system agents only)
 
 Its stdin closing means lipa desk is gone: the agent exits. Its stdout closing means the agent is gone: lipa desk carries on
 without it and starts it again.
@@ -35,7 +37,7 @@ import json
 from .action import Action, Claim
 
 TYPES_IN = ("hello", "can", "do", "taken", "setting", "event", "on", "written")
-TYPES_OUT = ("ready", "claim", "said", "set", "status", "app", "write", "say", "run")
+TYPES_OUT = ("ready", "claim", "said", "set", "status", "app", "write", "say", "run", "awake")
 
 
 def line(message: dict) -> str:

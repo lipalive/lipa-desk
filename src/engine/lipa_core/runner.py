@@ -51,6 +51,9 @@ class Host:
     def run(self, text: str, otherwise: str = "") -> None:
         self.send({"type": "run", "text": text, "otherwise": otherwise})
 
+    def stay_awake(self, until: float) -> None:
+        self.send({"type": "awake", "until": until})
+
     async def write(self, prompt: str, longest: int = 200) -> str:
         """Text from the brain chosen in Settings, on this computer; "" when it is Simple rules, or it takes too long."""
         self.next_id += 1

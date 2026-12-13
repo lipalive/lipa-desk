@@ -222,6 +222,10 @@ class Host(Protocol):
         spoken. When none of them does it, otherwise is said instead. Only lipa desk's system agents may. Safe from watch()'s
         thread."""
 
+    def stay_awake(self, until: float) -> None:
+        """Keeps this computer from falling asleep by itself until then (seconds since the epoch), so a reminder is heard;
+        0 lets it sleep again. Only lipa desk's system agents may. Safe from watch()'s thread."""
+
 
 class Store(Protocol):
     """Where agents' settings are kept, by agent name and key."""

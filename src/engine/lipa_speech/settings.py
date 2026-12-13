@@ -10,6 +10,7 @@ BRAINS = ("rules", "qwen", "gemma", "own")  # Settings' Brain: simple rules, a s
 MODEL_ID = re.compile(r"^[A-Za-z0-9][\w.-]{0,63}/[\w.-]{1,96}$")  # A Hugging Face model: org/name
 STARTS = ("tray", "window", "manual")  # When I log in, in the menu bar / with the window open / only when I open it
 OLD_STARTS = {"on": "tray", "off": "manual"}  # Saved by 0.2.5
+UPDATES = ("tell", "never")  # Tell me when a newer lipa desk is out (it asks GitHub), or never ask
 LISTENS = ("tap", "wake")  # The microphone: only when you tap it / from the start, for sentences that begin with "Lipa"
 
 
@@ -24,6 +25,7 @@ class Settings:
     start_at_login: str = "tray"     # The desktop app starts by itself at login: quietly in the menu bar, with its window, or not
     wake_word: str = "Lipa"          # What wakes it while the microphone is always on (and what agents hear as "Lipa")
     listen: str = "tap"              # tap: the mic is on only after you tap it; wake: on from the start, for "Lipa, ..." only
+    updates: str = "tell"            # tell: says when a newer version is out (it asks GitHub); never: doesn't even look
     agent: str = ""                  # The connected page's assistant name, as lipa's dashboard sent it ("" before one connects)
     off: list = field(default_factory=list)  # The agents switched off in Settings › Agents, by name; the rest are on
     agent_settings: dict = field(default_factory=dict)  # Each agent's own settings, {name: {key: value}}, checked by the agent
@@ -89,6 +91,9 @@ class Settings:
         listen = changes.get("listen", self.listen)
         if listen not in LISTENS:
             raise ValueError(f"Listen is one of: {', '.join(LISTENS)}")
+        updates = changes.get("updates", self.updates)
+        if updates not in UPDATES:
+            raise ValueError(f"Updates is one of: {', '.join(UPDATES)}")
         if not re.match(r"^https?://[\w.-]+(:\d+)?$", site):
             raise ValueError("The lipa site should look like https://lipa.live")
         if slug and not SLUG.match(slug):
@@ -103,6 +108,7 @@ class Settings:
         self.agent = agent if slug else ""
         self.start_at_login = start_at_login
         self.listen = listen
+        self.updates = updates
         self.wake_word = wake
 
     def save(self, path: Path) -> None:
@@ -122,6 +128,8 @@ class Settings:
             saved = {k: v for k, v in raw.items() if k in known}
         except (OSError, ValueError):
             raw, saved = {}, {}
+        if saved.get("updates") not in UPDATES:  # Saved by a test build ("auto"), or not at all: the default
+            saved.pop("updates", None)
         if not isinstance(saved.get("picks"), dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in saved["picks"].items()):
             saved.pop("picks", None)
         if not isinstance(saved.get("seen"), list) or not all(isinstance(n, str) and AGENT.match(n) for n in saved["seen"]):

@@ -87,6 +87,7 @@ class Remote:
         self.writer = None  # async (prompt, longest) -> str: the brain chosen in Settings (server.make_app sets it)
         self.speak = None   # async (text): says it unasked, in the open call or on the app's speaker (server.make_app sets it)
         self.run = None     # async (agent, text, otherwise): does it as if you said it, and says what was done
+        self.awake = None   # (until): keeps the computer from sleeping by itself until then (awake.Awake)
 
     def page(self, name: str) -> "Path | None":
         path = self.folder / "ui" / name
@@ -163,6 +164,8 @@ class Remote:
                 asyncio.create_task(self.speak(text))
             elif kind == "run" and self.run:
                 asyncio.create_task(self.run(self, text, otherwise))
+        elif kind == "awake" and self.skills.kind == "system" and isinstance(m.get("until"), (int, float)) and self.awake:
+            self.awake(float(m["until"]))
         elif kind in ("claim", "said"):
             future = self.waiting.pop(m.get("id"), None)
             if future and not future.done():

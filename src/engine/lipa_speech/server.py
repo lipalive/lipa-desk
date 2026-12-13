@@ -41,6 +41,8 @@ from .voice.mouth import make_mouth
 from .ports import Ear, Mouth
 from .settings import Settings
 from .pairing import Pairing
+from .awake import Awake
+from .newer import RELEASES, is_newer, latest
 import lipa_core
 from lipa_core import Action
 from . import crew
@@ -77,10 +79,11 @@ HTTP = web.AppKey("http", aiohttp.ClientSession)
 PAIR_WAIT = 60  # Seconds you have to answer "Pair with ...?" in the app
 PASS_HEADERS = ("Content-Type", "Cache-Control", "Location", "ETag", "Last-Modified")
 HOME = "_"  # /ws/_ : the call from the app's home screen
+LOOK_FIRST, LOOK_EVERY = 60, 6 * 60 * 60  # When it asks GitHub for a newer version (seconds)
 NOTE_KEPT = 120  # Seconds what a system agent said unasked waits for the app's page, with no call open
 NO_PAGE_HELLO = "Hi! What can I do for you?"
 OPENS = {"lipa": "https://lipa.live/?utm_source=desktop-app&utm_medium=app&utm_campaign=build-your-agent",
-         "source": "https://github.com/lipalive/lipa-desk"}  # What the app's links open in the browser
+         "source": "https://github.com/lipalive/lipa-desk", "update": RELEASES}  # What the app's links open in the browser
 
 
 def greeting_of(page_html: str) -> str:
@@ -155,9 +158,10 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         if said or otherwise:
             await speak(said or otherwise)
 
+    awake = Awake()  # Not asleep when a reminder is due (a system agent asks: host.stay_awake)
     for a in agents:
         if isinstance(a, crew.Remote):
-            a.writer, a.speak, a.run = write, speak, run
+            a.writer, a.speak, a.run, a.awake = write, speak, run, awake.until
     choices = crew.Choices(settings.picks, save=lambda: settings.save(settings_path) if settings_path else None)
     greetings: dict[str, str] = {}
     loading = loading or Loading(ready=True)
@@ -178,6 +182,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         yield
         for a in remote:
             await a.stop()
+        awake.stop()
         await app[HTTP].close()
 
     def same_page(request: web.Request) -> bool:
@@ -314,7 +319,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         return {"site": settings.site, "slug": settings.slug, "voice": settings.voice, "brain": settings.brain, "off": settings.off, "agents": listed(),
                 "in_app": in_app, "agent": settings.agent, "talks": talks[0],
                 "start_at_login": settings.start_at_login, "listen": settings.listen,
-                "wake_word": settings.wake_word,
+                "wake_word": settings.wake_word, "updates": settings.updates, "newer": newer[0],
                 "ready": loading.ready, "step": loading.step, "first_time": loading.first_time, "version": VERSION,
                 "parts": parts(), "notes": notes}
 
@@ -345,6 +350,8 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
             a.switched()
         if "start_at_login" in changes:
             print(f"LIPA_AUTOSTART={settings.start_at_login}", flush=True)  # The desktop app turns it on or off
+        if settings.updates == "never":
+            newer[0] = ""  # Not told any more
         if settings_path:
             settings.save(settings_path)
         return web.json_response(described())
@@ -448,6 +455,7 @@ def make_app(ear: Ear, mouth: Mouth, settings: Settings, settings_path: "Path | 
         return web.json_response({"ok": True})
 
     listening = [0]  # Calls listening for the wake word right now
+    newer = [""]  # A newer lipa desk on GitHub ("0.3.7"), when Settings › Updates says to tell
 
     async def call(request: web.Request):
         slug = request.match_info["slug"]
@@ -624,9 +632,18 @@ def main() -> None:
 
         async def ready():
             await loading.load(ear, mouth)  # Not the brain's model: it loads the first time it's needed (or when chosen)
-        task = asyncio.create_task(ready())
+        async def look_for_newer():  # Once a minute after starting, then every 6 hours; a dev engine never looks
+            await asyncio.sleep(LOOK_FIRST)
+            while True:
+                if settings.updates == "tell" and VERSION != "dev":
+                    found = await latest(app[HTTP])
+                    if is_newer(found, VERSION):
+                        newer[0] = found
+                await asyncio.sleep(LOOK_EVERY)
+        tasks = [asyncio.create_task(ready()), asyncio.create_task(look_for_newer())]
         yield
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
     app.cleanup_ctx.append(load_later)
     print(f"lipa desk on http://{host}:{port} (getting ready; the first time it downloads its speech models)", flush=True)

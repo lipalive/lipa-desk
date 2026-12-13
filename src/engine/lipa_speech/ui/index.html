@@ -183,6 +183,11 @@
           <option value="tray">On system start</option>
           <option value="manual">Manually</option>
         </select>
+        <label for="updates">Updates</label>
+        <select id="updates" data-save="updates">
+          <option value="tell">Tell me when one is out</option>
+          <option value="never">Never look</option>
+        </select>
         <label for="listen">Microphone</label>
         <select id="listen" data-save="listen">
           <option value="tap">On when I tap it</option>
@@ -258,7 +263,8 @@
     </div>
   </section>
 
-  <footer><a class="lipa-link" data-page="source" title="lipa desk on GitHub">lipa desk</a> <span id="version"></span></footer>
+  <footer><a class="lipa-link" data-page="source" title="lipa desk on GitHub">lipa desk</a> <span id="version"></span>
+    <span id="newer" hidden>· <a class="lipa-link" data-page="update" title="Download it from GitHub">Version <span id="newerVersion"></span> is out: download it</a></span></footer>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -355,9 +361,12 @@ async function look() {
   }
   if (!document.activeElement?.dataset?.save) {  // Also changed by voice
     $('voice').value = s.voice; $('atLogin').value = s.start_at_login === 'manual' ? 'manual' : 'tray';  // Default: on system start
+    $('updates').value = s.updates || 'tell';
     $('listen').value = s.listen || 'tap'; $('wakeWord').value = s.wake_word || 'Lipa';
   }
   $('version').textContent = s.version;
+  $('newer').hidden = !s.newer;  // A newer lipa desk on GitHub (Settings › Updates)
+  $('newerVersion').textContent = s.newer || '';
   const failed = s.step.startsWith("Couldn't");
   $('dot').className = 'dot' + (s.ready ? ' ok' : failed ? ' bad' : '');
   showState();

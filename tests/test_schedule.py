@@ -132,5 +132,55 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(ask(again, "What are my reminders?"), "Nothing is scheduled.")
 
 
+class AwakeTests(unittest.TestCase):
+    def test_not_asleep_within_an_hour_of_the_next_then_free_to_sleep(self):
+        clock, held = Clock(), []
+        agent = Schedule(now=clock, settings=Memory(), stay_awake=held.append)
+        ask(agent, "Remind me at 6 pm to call mom")  # 3:05 PM: hours away
+        agent.watch()
+        self.assertEqual(held, [])
+        ask(agent, "In 30 minutes play Payal")  # Within the hour: awake until a minute after it
+        agent.watch()
+        agent.watch()
+        self.assertEqual(held, [datetime(2026, 12, 12, 15, 36).timestamp()])
+        clock.now = datetime(2026, 12, 12, 15, 35, 5)  # Done; the next is over two hours away: it may sleep
+        agent.watch()
+        self.assertEqual(held[1:], [0])
+        clock.now = datetime(2026, 12, 12, 17, 0)  # An hour before 6 PM
+        agent.watch()
+        self.assertEqual(held[2:], [datetime(2026, 12, 12, 18, 1).timestamp()])
+        asyncio.run(agent.cancel("all"))  # Cancelled: it may sleep
+        agent.watch()
+        self.assertEqual(held[3:], [0])
+
+    def test_each_system_its_own_way_and_let_go(self):
+        import time
+        from lipa_speech.awake import Awake
+        started = []
+
+        class Proc:
+            def __init__(self, cmd):
+                started.append(cmd)
+                self.ended = False
+
+            def poll(self):
+                return 0 if self.ended else None
+
+            def terminate(self):
+                self.ended = True
+
+        mac = Awake(start=Proc, platform="darwin")
+        mac.until(time.time() + 600)
+        self.assertEqual(started[0][:4], ["caffeinate", "-i", "-t", started[0][3]])
+        self.assertIn("-w", started[0])  # Lets go if lipa desk goes
+        self.assertTrue(595 <= int(started[0][3]) <= 600)
+        held = mac.proc
+        mac.until(0)
+        self.assertTrue(held.ended)
+        self.assertIsNone(mac.proc)
+        mac.until(time.time() - 5)  # Gone already: nothing
+        self.assertEqual(len(started), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

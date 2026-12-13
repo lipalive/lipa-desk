@@ -13,6 +13,7 @@ MOST = 20                     # Things scheduled at once
 AHEAD = timedelta(days=7)     # How far ahead
 LATE = timedelta(minutes=10)  # Still done this late (lipa desk was closed, the computer asleep); later, only said as missed
 LONGEST = 120                 # Letters kept of what to do
+AWAKE = timedelta(hours=1)    # The computer is kept from sleeping by itself this long before the next one is due
 
 
 class Schedule(Agent):
@@ -22,16 +23,18 @@ class Schedule(Agent):
                 "tasks": ""}  # What is scheduled, as JSON: [{"id", "at", "kind": remind|later, "what"}], kept by lipa desk
     WATCH = 10                # Seconds between looks at the clock
 
-    def __init__(self, now: "callable" = datetime.now, say=None, run=None, **kwargs):
+    def __init__(self, now: "callable" = datetime.now, say=None, run=None, stay_awake=None, **kwargs):
         super().__init__(**kwargs)
         self.now = now  # The computer's clock; the tests give their own
         self.say = say or (lambda text: None)                   # lipa desk's host.say: speaks it, unasked
         self.run = run or (lambda text, otherwise="": None)     # host.run: does it as if you said it
+        self.stay_awake = stay_awake or (lambda until: None)    # host.stay_awake: not asleep when one is due
+        self.awake_until: "datetime | None" = None
         self.lock = threading.Lock()  # watch() runs in a thread of its own
 
     @classmethod
     def start(cls, host) -> "Schedule":
-        return cls(http=host.http, settings=host.store, say=host.say, run=host.run)
+        return cls(http=host.http, settings=host.store, say=host.say, run=host.run, stay_awake=host.stay_awake)
 
     # The tools, as SKILL.md lists them
 
@@ -72,9 +75,9 @@ class Schedule(Agent):
         with self.lock:
             tasks = self.tasks()
             due_now = [t for t in tasks if datetime.fromisoformat(t["at"]) <= now]
-            if not due_now:
-                return
-            self.keep([t for t in tasks if t not in due_now])
+            if due_now:
+                self.keep([t for t in tasks if t not in due_now])
+        self.keep_awake([t for t in tasks if t not in due_now], now)
         for t in due_now:
             at = datetime.fromisoformat(t["at"])
             reminder = "It's time." if t["what"] == SOON else f"Reminder: {t['what']}."
@@ -84,6 +87,14 @@ class Schedule(Agent):
                 self.say(reminder)
             else:
                 self.run(t["what"], otherwise=reminder)  # No agent can do it: said as a reminder
+
+    def keep_awake(self, tasks: list, now: datetime) -> None:
+        """Within AWAKE of the next one, the computer doesn't fall asleep by itself until a minute after it; then it may."""
+        at = datetime.fromisoformat(tasks[0]["at"]) if tasks else None
+        until = at + timedelta(minutes=1) if at and at - now <= AWAKE else None
+        if until != self.awake_until:  # Only when it changes: a new one sooner, one done or cancelled
+            self.awake_until = until
+            self.stay_awake(until.timestamp() if until else 0)
 
     def status(self) -> dict:
         """For its widget and settings page: what is scheduled, the next first."""

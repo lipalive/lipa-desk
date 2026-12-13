@@ -120,8 +120,13 @@ The warnings come only the first time: after that it opens like any other app.
 
 ### Update or remove
 
-To update, install the new version over the old one (on a Mac, run the Terminal line again). To remove it, quit it from
-the menu bar (tray) and delete the app; its speech models and settings are in `~/.lipa-speech` (delete that folder too).
+When a new version is out, lipa desk says so at the bottom of its window, with a link to download it. To know, it asks
+this repository's releases page for the latest version number every few hours (nothing about you is sent); Settings ›
+Updates › Never look stops that. To update, install the new version over the old one (on a Mac, run the Terminal line
+again): your settings and speech models stay.
+
+To remove it, quit it from the menu bar (tray) and delete the app; its speech models and settings are in `~/.lipa-speech`
+(delete that folder too).
 
 ## Use it
 

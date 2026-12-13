@@ -537,6 +537,21 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
         await call.answering
         self.assertEqual(said, [["The answer."], ["Reminder: call mom."]])
 
+    def test_tells_of_a_newer_version_or_never_looks(self):
+        s = Settings()
+        self.assertEqual(s.updates, "tell")
+        s.update({"updates": "never"})
+        self.assertEqual(s.updates, "never")
+        with self.assertRaises(ValueError):
+            s.update({"updates": "sometimes"})
+
+    def test_an_unknown_saved_updates_value_never_stops_it_starting(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "settings.json"
+            path.write_text(json.dumps({"updates": "auto", "voice": "male"}))
+            s = Settings.load(path)
+            self.assertEqual((s.updates, s.voice), ("tell", "male"))
+
     def test_the_wake_word_is_yours_to_name(self):
         s = Settings()
         self.assertEqual((s.listen, s.wake_word), ("tap", "Lipa"))

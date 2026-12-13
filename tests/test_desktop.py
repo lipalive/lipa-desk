@@ -539,7 +539,9 @@ class AppTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_check_now_asks_github_at_once(self):
         from unittest import mock
-        with mock.patch("lipa_speech.server.latest", mock.AsyncMock(return_value="99.0.0")):
+        # As installed: from source with no package (CI), the version is "dev", and nothing is newer than that
+        with mock.patch("lipa_speech.server.latest", mock.AsyncMock(return_value="99.0.0")), \
+                mock.patch("lipa_speech.server.VERSION", "0.3.0"):
             r = await self.client.post("/lipa-speech/check-update", headers={"Origin": f"http://{self.client.host}:{self.client.port}"})
             self.assertEqual((await r.json())["newer"], "99.0.0")
             self.assertEqual((await (await self.client.get("/lipa-speech/settings")).json())["newer"], "99.0.0")  # The footer's link
